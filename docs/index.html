@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Position Decision Helper</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Decisions and balance for the stocks you own</div>
+    <h1>Position Decision Helper</h1>
+    <p class="lede">Prices come from a daily end-of-day job. Your holdings and limits stay in this browser and are never sent anywhere.</p>
+    <div id="data-badge" class="badge" role="status">Loading data…</div>
+  </header>
+  <p class="disclaimer">Learning tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" class="tab" data-tab="portfolio" id="t-portfolio" aria-controls="p-portfolio">Portfolio</button>
+    <button role="tab" class="tab" data-tab="decide" id="t-decide" aria-controls="p-decide">Decide</button>
+    <button role="tab" class="tab" data-tab="screen" id="t-screen" aria-controls="p-screen">Screen</button>
+    <button role="tab" class="tab" data-tab="journal" id="t-journal" aria-controls="p-journal">Journal</button>
+  </nav>
+  <div class="toast" id="toast" role="status"></div>
+
+  <!-- PORTFOLIO -->
+  <section id="p-portfolio" class="tabpanel" role="tabpanel" aria-labelledby="t-portfolio">
+    <div class="grid">
+      <div class="col">
+        <div class="panel">
+          <div class="panel-head"><h2>Holdings</h2>
+            <div class="row-actions tight">
+              <button class="btn small" id="add-row" type="button">Add holding</button>
+              <button class="btn ghost small" id="load-example" type="button">Load example</button>
+            </div>
+          </div>
+          <datalist id="tickers"></datalist>
+          <div class="table-scroll"><table id="holdings"></table></div>
+          <div class="field cash"><label for="cash">Cash in this portfolio ($)</label><input id="cash" type="number" min="0" step="100" value="0"></div>
+          <div class="row-actions">
+            <button class="btn ghost small" id="export-csv" type="button">Export CSV</button>
+            <label class="btn ghost small filebtn" for="import-file">Import CSV</label>
+            <input id="import-file" type="file" accept=".csv,text/csv" hidden>
+          </div>
+          <p class="small-note">Tickers must be in <code>watchlist.csv</code> to have prices. Hold your real tickers among the candidates so the public list does not show which ones you own. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override.</p>
+        </div>
+      </div>
+      <div class="col">
+        <div class="panel">
+          <h2>Balance limits</h2>
+          <div class="fields" style="margin-top:14px">
+            <div class="field"><label for="l-maxStock">Max per stock (%)</label><input id="l-maxStock" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-maxSector">Max per sector (%)</label><input id="l-maxSector" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-maxCorr">Max pair correlation</label><input id="l-maxCorr" type="number" min="0" max="1" step="0.05"></div>
+            <div class="field"><label for="l-volBudget">Portfolio volatility budget (%/yr)</label><input id="l-volBudget" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-ddBudget">Per-stock drawdown budget (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
+          </div>
+          <p class="small-note">Defaults are placeholders. Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
+        </div>
+      </div>
+    </div>
+    <div class="panel" id="balance"></div>
+  </section>
+
+  <!-- DECIDE -->
+  <section id="p-decide" class="tabpanel" role="tabpanel" aria-labelledby="t-decide" hidden>
+    <div class="grid">
+      <div class="col">
+        <div class="panel"><div class="field"><label for="pick">Holding to decide on</label><select id="pick"></select></div><div id="autoflags"></div></div>
+        <section class="panel" id="walk" aria-live="polite"></section>
+      </div>
+      <div class="col">
+        <div class="panel"><h2>The numbers</h2><dl class="stats" id="stats" style="margin-top:14px"></dl></div>
+        <div class="panel"><h2>Price history</h2><div id="chart" class="chart"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCREEN -->
+  <section id="p-screen" class="tabpanel" role="tabpanel" aria-labelledby="t-screen" hidden>
+    <div class="panel">
+      <h2>Candidates from your watchlist</h2>
+      <p class="small-note" style="margin:6px 0 14px">Ranks stocks you do not own by how much they help your limits. Score = 40% room in its sector + 40% low correlation with what you hold + 20% effect on portfolio volatility. The score ranks candidates. It says nothing about whether a stock is a good business, so run the Decide tree on any you like.</p>
+      <div class="fields three">
+        <div class="field"><label for="addpct">Test position size (% of portfolio)</label><input id="addpct" type="number" min="1" max="100" step="1"></div>
+        <div class="field"><label for="sectorf">Sector</label><select id="sectorf"></select></div>
+        <div class="field"><label for="textf">Search</label><input id="textf" type="text" placeholder="ticker or name" autocomplete="off"></div>
+      </div>
+      <p class="small-note" style="margin-top:10px">Adding the position is funded pro-rata from existing holdings and cash.</p>
+      <div class="table-scroll" style="margin-top:12px"><table id="cands"></table></div>
+    </div>
+  </section>
+
+  <!-- JOURNAL -->
+  <section id="p-journal" class="tabpanel" role="tabpanel" aria-labelledby="t-journal" hidden>
+    <div class="panel">
+      <h2>Decision journal</h2>
+      <p class="small-note" style="margin:6px 0 12px">Stored in this browser only. Copy it as CSV to load into Power Query and compare stated confidence with outcomes.</p>
+      <div class="table-scroll"><table id="journal"></table></div>
+      <div class="row-actions">
+        <button class="btn ghost small" id="copy-csv" type="button">Copy as CSV</button>
+        <button class="btn ghost small" id="clear-log" type="button">Clear journal</button>
+      </div>
+    </div>
+  </section>
+
+  <details class="panel">
+    <summary>Triggers and noise</summary>
+    <h3>Act on these</h3>
+    <ul>
+      <li>A thesis metric breaks or confirms.</li>
+      <li>Valuation stretches past your estimate, or compresses with the thesis intact.</li>
+      <li>A balance limit is breached (position size, sector, correlation, volatility).</li>
+      <li>A scheduled event is coming (earnings, lock-up release, index inclusion).</li>
+      <li>A clearly better opportunity, or you need the cash within about 3 years.</li>
+    </ul>
+    <h3>Usually noise</h3>
+    <ul><li>Daily price swings, headlines without new numbers, social media sentiment, a stock "getting back to even," round-number price levels by themselves.</li></ul>
+    <p class="small-note">Cadence: thesis metrics each quarter, size and valuation each month. Before any trade, finish this sentence: "I'm doing this because ___ changed." If the blank is "the price," wait.</p>
+  </details>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

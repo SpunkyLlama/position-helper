@@ -1,0 +1,41 @@
+ticker,sector,name
+AAPL,Technology,Apple
+MSFT,Technology,Microsoft
+NVDA,Technology,Nvidia
+AVGO,Technology,Broadcom
+ORCL,Technology,Oracle
+GOOGL,Communication,Alphabet
+META,Communication,Meta Platforms
+NFLX,Communication,Netflix
+AMZN,Consumer Discretionary,Amazon
+TSLA,Consumer Discretionary,Tesla
+HD,Consumer Discretionary,Home Depot
+MCD,Consumer Discretionary,McDonald's
+PG,Consumer Staples,Procter & Gamble
+KO,Consumer Staples,Coca-Cola
+WMT,Consumer Staples,Walmart
+COST,Consumer Staples,Costco
+JNJ,Health Care,Johnson & Johnson
+UNH,Health Care,UnitedHealth
+LLY,Health Care,Eli Lilly
+ABBV,Health Care,AbbVie
+JPM,Financials,JPMorgan Chase
+BAC,Financials,Bank of America
+V,Financials,Visa
+BRK-B,Financials,Berkshire Hathaway B
+XOM,Energy,Exxon Mobil
+CVX,Energy,Chevron
+CAT,Industrials,Caterpillar
+GE,Industrials,GE Aerospace
+UNP,Industrials,Union Pacific
+HON,Industrials,Honeywell
+NEE,Utilities,NextEra Energy
+DUK,Utilities,Duke Energy
+PLD,Real Estate,Prologis
+AMT,Real Estate,American Tower
+LIN,Materials,Linde
+FCX,Materials,Freeport-McMoRan
+SPY,Broad Index,SPDR S&P 500 ETF
+AGG,Bonds,iShares Core US Aggregate Bond ETF
+TLT,Bonds,iShares 20+ Year Treasury Bond ETF
+GLD,Commodities,SPDR Gold Shares
