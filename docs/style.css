@@ -27,7 +27,8 @@ h1 { font-size: 30px; font-weight: 700; } h2 { font-size: 19px; font-weight: 700
 p { margin: 0; } code { font-family: var(--f-mono); font-size: 13px; background: var(--wash); padding: 1px 5px; border-radius: 3px; }
 .lede { color: var(--muted); max-width: 66ch; margin-top: 6px; }
 .disclaimer { font-size: 13px; color: var(--muted); border-left: 3px solid var(--warn); padding: 4px 0 4px 12px; max-width: 76ch; }
-.badge { display: inline-block; margin-top: 10px; font-family: var(--f-mono); font-size: 12px; padding: 4px 9px; border-radius: 4px; background: var(--wash); color: var(--muted); }
+.data-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.badge { display: inline-block; font-family: var(--f-mono); font-size: 12px; padding: 4px 9px; border-radius: 4px; background: var(--wash); color: var(--muted); }
 .badge.demo { background: var(--loss); color: var(--panel); font-weight: 500; }
 .badge.ok { color: var(--gain); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
