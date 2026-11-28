@@ -100,3 +100,10 @@ details ul { margin: 8px 0 12px; padding-left: 20px; display: flex; flex-directi
 .chart svg { width: 100%; height: auto; display: block; } .chart text { fill: var(--muted); font-family: var(--f-mono); font-size: 11px; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 1.6; } .chart .cost { stroke: var(--warn); stroke-dasharray: 5 4; stroke-width: 1.2; } .chart .grid { stroke: var(--line); stroke-width: 1; }
 @media (prefers-reduced-motion: no-preference) { .opt, .btn { transition: background .12s, border-color .12s; } }
+
+.flags li.info { border-left-color: var(--muted); color: var(--muted); }
+.rule-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.rule-row select[data-r="m"] { grid-column: 1 / -1; }
+.rule-status { font-size: 12px; margin: -2px 0 10px; color: var(--muted); }
+.rule-status.tripped { color: var(--loss); font-weight: 600; } .rule-status.ok { color: var(--gain); }
+#fil-panel .table-scroll table th, #fil-panel .table-scroll table td { padding: 6px 7px; white-space: nowrap; }
