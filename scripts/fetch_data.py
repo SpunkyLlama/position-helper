@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Daily end-of-day data job.
+"""Local end-of-day data job (yfinance).
 
-Reads watchlist.csv, pulls daily prices from Tiingo, and writes static JSON
-files under docs/data/ for the GitHub Pages app to read:
+Run this on your own machine. It reads watchlist.csv, downloads daily prices
+with yfinance, and writes ONE bundle file for the app to load:
 
-  docs/data/latest.json         last close + risk stats per ticker
-  docs/data/corr.json           correlation matrix of daily returns
-  docs/data/history/<TICKER>.json   [[date, close, adjClose], ...]
+  out/market-data.json   last close + risk stats, correlation matrix, ~2y history
 
-Only public market data is written. Nothing about anyone's holdings ever
-touches this repo.
+Yahoo data is for personal use only (see the yfinance PyPI page), so the bundle
+is git-ignored and never published. Load it in the app with "Load market data".
 
 Usage:
-  TIINGO_API_KEY=... python scripts/fetch_data.py        # real run
-  python scripts/fetch_data.py --demo                    # synthetic data, clearly flagged
+  pip install -r requirements.txt
+  python scripts/fetch_data.py                 # real run -> out/market-data.json
+  python scripts/fetch_data.py --demo          # synthetic data, clearly flagged
+  python scripts/fetch_data.py --demo --out docs/data/demo.json   # refresh the committed demo
 
-Standard library only, so the workflow needs no pip install.
+Only the fetch needs pandas/yfinance; the stats below are standard library.
 """
 import csv
 import datetime as dt
@@ -26,22 +26,21 @@ import random
 import statistics
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WATCHLIST = ROOT / "watchlist.csv"
-OUT = ROOT / "docs" / "data"
-HIST = OUT / "history"
+# watchlist.local.csv (git-ignored) wins over the committed example, so your real tickers stay private.
+WATCHLIST = ROOT / "watchlist.local.csv" if (ROOT / "watchlist.local.csv").exists() else ROOT / "watchlist.csv"
+DEFAULT_OUT = ROOT / "out" / "market-data.json"
 
 WINDOW = 252            # trading days used for risk stats
 KEEP_DAYS = 760         # calendar days of history kept per ticker
+BATCH = 20              # tickers per yfinance request
+BATCH_PAUSE = float(os.environ.get("BATCH_PAUSE", "3"))      # seconds between batches
+BACKOFF = float(os.environ.get("RATE_LIMIT_BACKOFF", "60"))  # seconds to wait before retrying a failed batch
+MAX_RETRIES = 3
 MIN_OBS = 60            # fewer observations than this -> no risk stats
 MIN_COMMON = 120        # fewer shared return dates than this -> no correlation
-REQUEST_DELAY = float(os.environ.get("REQUEST_DELAY", "1.5"))   # seconds between requests
-BACKOFF = float(os.environ.get("RATE_LIMIT_BACKOFF", "120"))    # seconds to wait after HTTP 429
-MAX_RETRIES = 5
 
 
 def read_watchlist():
@@ -60,59 +59,48 @@ def read_watchlist():
     return out
 
 
-# ---------------------------------------------------------------- Tiingo ----
-def tiingo_prices(ticker, start, token):
-    url = ("https://api.tiingo.com/tiingo/daily/%s/prices?startDate=%s&resampleFreq=daily"
-           % (urllib.request.quote(ticker), start))
-    req = urllib.request.Request(url, headers={"Authorization": "Token " + token,
-                                               "Content-Type": "application/json"})
-    for attempt in range(1, MAX_RETRIES + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < MAX_RETRIES:
-                print("  rate limited on %s, waiting %ss" % (ticker, int(BACKOFF)), flush=True)
-                time.sleep(BACKOFF)
-                continue
-            if e.code == 404:
-                raise LookupError("not found at Tiingo")
-            if attempt < MAX_RETRIES and e.code >= 500:
-                time.sleep(5 * attempt)
-                continue
-            raise
-        except (urllib.error.URLError, TimeoutError):
+# -------------------------------------------------------------- yfinance ----
+def rows_from_frame(df, ticker):
+    """One ticker's [[date, close, adjClose], ...] out of a yfinance.download frame."""
+    import pandas as pd
+    sub = df[ticker] if isinstance(df.columns, pd.MultiIndex) else df
+    if "Close" not in sub.columns:
+        return []
+    sub = sub.dropna(subset=["Close"])
+    adj = sub["Adj Close"] if "Adj Close" in sub.columns else sub["Close"]
+    return [[idx.strftime("%Y-%m-%d"), round(float(c), 4), round(float(a), 4) if a == a else round(float(c), 4)]
+            for idx, c, a in zip(sub.index, sub["Close"], adj)]
+
+
+def yf_histories(tickers):
+    import yfinance as yf
+    out, failed = {}, []
+    for i in range(0, len(tickers), BATCH):
+        batch = tickers[i:i + BATCH]
+        df = None
+        for attempt in range(1, MAX_RETRIES + 1):
+            try:
+                df = yf.download(batch, period="2y", interval="1d", auto_adjust=False, group_by="ticker",
+                                 progress=False, threads=False)
+                if df is not None and len(df):
+                    break
+            except Exception as e:  # rate limits and network errors both land here
+                print("  batch error (%s), attempt %d" % (type(e).__name__, attempt), flush=True)
             if attempt < MAX_RETRIES:
-                time.sleep(5 * attempt)
-                continue
-            raise
-    return []
-
-
-def load_history(ticker):
-    p = HIST / (ticker + ".json")
-    if not p.exists():
-        return {}
-    try:
-        return {r[0]: [r[1], r[2]] for r in json.loads(p.read_text())}
-    except (ValueError, IndexError):
-        return {}
-
-
-def save_history(ticker, rows):
-    HIST.mkdir(parents=True, exist_ok=True)
-    (HIST / (ticker + ".json")).write_text(json.dumps(rows, separators=(",", ":")))
-
-
-def merge(existing, fresh):
-    for r in fresh:
-        d = r["date"][:10]
-        close, adj = r.get("close"), r.get("adjClose", r.get("close"))
-        if close is None or adj is None:
-            continue
-        existing[d] = [round(float(close), 4), round(float(adj), 4)]
-    cutoff = (dt.date.today() - dt.timedelta(days=KEEP_DAYS)).isoformat()
-    return [[d, v[0], v[1]] for d, v in sorted(existing.items()) if d >= cutoff]
+                time.sleep(BACKOFF)
+        for t in batch:
+            try:
+                rows = rows_from_frame(df, t) if df is not None and len(df) else []
+            except KeyError:
+                rows = []
+            if rows:
+                out[t] = rows
+                print("%-8s %d rows" % (t, len(rows)), flush=True)
+            else:
+                failed.append(t)
+                print("%-8s FAILED (no data returned)" % t, flush=True)
+        time.sleep(BATCH_PAUSE)
+    return out, failed
 
 
 # ------------------------------------------------------------------ demo ----
@@ -185,45 +173,7 @@ def correlation(histories):
 
 
 # ------------------------------------------------------------------ main ----
-def main():
-    demo = "--demo" in sys.argv
-    token = os.environ.get("TIINGO_API_KEY", "")
-    if not demo and not token:
-        sys.exit("TIINGO_API_KEY is not set. Add it as a repository secret, or run with --demo.")
-
-    wl = read_watchlist()
-    if not wl:
-        sys.exit("watchlist.csv has no tickers.")
-    OUT.mkdir(parents=True, exist_ok=True)
-
-    histories, failed = {}, []
-    if demo:
-        histories = demo_history([r["ticker"] for r in wl])
-        for t, rows in histories.items():
-            save_history(t, rows)
-    else:
-        start = (dt.date.today() - dt.timedelta(days=KEEP_DAYS)).isoformat()
-        for i, r in enumerate(wl):
-            t = r["ticker"]
-            existing = load_history(t)
-            since = start
-            if existing:
-                since = (dt.date.fromisoformat(max(existing)) - dt.timedelta(days=7)).isoformat()
-            try:
-                fresh = tiingo_prices(t, since, token)
-                rows = merge(existing, fresh)
-                save_history(t, rows)
-                histories[t] = rows
-                print("%3d/%d %-8s %d rows" % (i + 1, len(wl), t, len(rows)), flush=True)
-            except Exception as e:  # keep going; one bad ticker must not sink the run
-                failed.append(t)
-                print("%3d/%d %-8s FAILED: %s" % (i + 1, len(wl), t, e), flush=True)
-                if existing:
-                    histories[t] = [[d, v[0], v[1]] for d, v in sorted(existing.items())]
-            time.sleep(REQUEST_DELAY)
-        if not histories:
-            sys.exit("No ticker returned data. Nothing written.")
-
+def build_bundle(wl, histories, failed, demo):
     tickers = {}
     for r in wl:
         rows = histories.get(r["ticker"])
@@ -234,14 +184,36 @@ def main():
         if stats:
             entry.update(stats)
         tickers[r["ticker"]] = entry
-
     as_of = max(v["date"] for v in tickers.values())
-    latest = {"demo": demo, "asOf": as_of, "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-              "window": WINDOW, "failed": failed, "tickers": tickers}
-    (OUT / "latest.json").write_text(json.dumps(latest, indent=1))
-    (OUT / "corr.json").write_text(json.dumps(correlation(histories), separators=(",", ":")))
-    print("Wrote %d tickers, as of %s%s%s" % (len(tickers), as_of, " (DEMO DATA)" if demo else "",
-                                              ", failed: " + ",".join(failed) if failed else ""))
+    keep = WINDOW + 5
+    return {"demo": demo, "asOf": as_of,
+            "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "window": WINDOW, "failed": failed, "tickers": tickers,
+            "corr": correlation(histories),
+            "history": {t: rows[-keep:] for t, rows in histories.items() if t in tickers}}
+
+
+def main():
+    demo = "--demo" in sys.argv
+    out = DEFAULT_OUT
+    if "--out" in sys.argv:
+        out = Path(sys.argv[sys.argv.index("--out") + 1])
+        out = out if out.is_absolute() else Path.cwd() / out
+    wl = read_watchlist()
+    if not wl:
+        sys.exit("watchlist.csv has no tickers.")
+    names = [r["ticker"] for r in wl]
+    if demo:
+        histories, failed = demo_history(names), []
+    else:
+        histories, failed = yf_histories(names)
+        if not histories:
+            sys.exit("No ticker returned data. Nothing written. Yahoo may be rate limiting; wait and retry.")
+    bundle = build_bundle(wl, histories, failed, demo)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(bundle, separators=(",", ":")))
+    print("Wrote %s: %d tickers, as of %s%s%s" % (out, len(bundle["tickers"]), bundle["asOf"], " (DEMO DATA)" if demo else "",
+                                                  ", failed: " + ",".join(failed) if failed else ""))
 
 
 if __name__ == "__main__":

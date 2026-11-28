@@ -32,19 +32,51 @@
 
   /* ============ data loading ============ */
   function getJSON(url) { return fetch(url, { cache: "no-cache" }).then(function (r) { if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }); }
+  /* Market data is one bundle file (scripts/fetch_data.py). The real bundle is loaded from a file you
+     pick and kept in this browser's IndexedDB; the repo only ships a synthetic demo bundle. */
+  function idb(mode, fn) {
+    return new Promise(function (resolve, reject) {
+      var req;
+      try { req = indexedDB.open("position-helper", 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () { req.result.createObjectStore("kv"); };
+      req.onerror = function () { reject(req.error); };
+      req.onsuccess = function () {
+        var tx = req.result.transaction("kv", mode), st = tx.objectStore("kv"), r = fn(st);
+        tx.oncomplete = function () { resolve(r && r.result); };
+        tx.onerror = function () { reject(tx.error); };
+      };
+    });
+  }
+  function storedBundle() { return idb("readonly", function (s) { return s.get("bundle"); }).catch(function () { return memStore.bundle || null; }); }
+  function storeBundle(b) { memStore.bundle = b; return idb("readwrite", function (s) { return s.put(b, "bundle"); }).catch(function () { /* kept in memory only */ }); }
+  function clearBundle() { delete memStore.bundle; return idb("readwrite", function (s) { return s["delete"]("bundle"); }).catch(function () { /* ignore */ }); }
+  function setData(b) {
+    DATA = b; CORR = b.corr; HIST = b.history || {}; CIDX = {};
+    CORR.tickers.forEach(function (t, i) { CIDX[t] = i; });
+  }
+  function validBundle(b) { return b && b.tickers && b.corr && Array.isArray(b.corr.tickers) && Array.isArray(b.corr.matrix); }
   function loadData() {
-    return Promise.all([getJSON("data/latest.json"), getJSON("data/corr.json")]).then(function (res) {
-      DATA = res[0]; CORR = res[1]; CIDX = {};
-      CORR.tickers.forEach(function (t, i) { CIDX[t] = i; });
+    return storedBundle().then(function (b) {
+      if (validBundle(b)) { setData(b); return; }
+      return getJSON("data/demo.json").then(setData);
     }).catch(function () { DATA = null; CORR = null; });
+  }
+  function importBundle(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      var b; try { b = JSON.parse(String(fr.result)); } catch (e) { b = null; }
+      if (!validBundle(b)) { toast("That file is not a market-data bundle from fetch_data.py."); return; }
+      setData(b); storeBundle(b); renderBadge(); renderTickerList(); renderAll(); toast("Loaded " + Object.keys(b.tickers).length + " tickers, as of " + b.asOf + ".");
+    };
+    fr.readAsText(file);
   }
   function renderBadge() {
     var b = $("data-badge");
-    if (!DATA) { b.className = "badge demo"; b.textContent = "No market data found. Run the Update market data workflow."; return; }
-    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: prices are synthetic. Run the workflow with your Tiingo key to replace them."; return; }
+    if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Load a bundle made by scripts/fetch_data.py."; return; }
+    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: prices are synthetic. Run scripts/fetch_data.py on your machine and load the bundle."; return; }
     var age = daysSince(DATA.asOf);
     b.className = "badge" + (age != null && age <= 4 ? " ok" : "");
-    b.textContent = "Prices as of " + DATA.asOf + (age > 4 ? " (stale: check the workflow)" : "") + (DATA.failed && DATA.failed.length ? " · failed: " + DATA.failed.join(", ") : "");
+    b.textContent = "Prices as of " + DATA.asOf + (age > 4 ? " (stale: run fetch_data.py again)" : "") + (DATA.failed && DATA.failed.length ? " · failed: " + DATA.failed.join(", ") : "");
   }
   function rho(a, b) {
     if (a === b) return 1;
@@ -341,9 +373,7 @@
         '<path class="line" d="' + line + '"/><circle cx="' + X(pts.length - 1) + '" cy="' + Y(last[1]) + '" r="3.5" fill="var(--accent)"/>' +
         '<text x="' + p.l + '" y="' + (H - 6) + '">' + pts[0][0] + '</text><text x="' + (W - p.r) + '" y="' + (H - 6) + '" text-anchor="end">' + last[0] + "</text></svg>";
     };
-    if (HIST[t]) { draw(HIST[t]); return; }
-    el.innerHTML = '<p class="empty">Loading history…</p>';
-    getJSON("data/history/" + encodeURIComponent(t) + ".json").then(function (rows) { HIST[t] = rows; if (ctxFor() && ctxFor().s.ticker === t) draw(rows); }).catch(function () { el.innerHTML = '<p class="empty">History file not found for ' + esc(t) + ".</p>"; });
+    if (HIST[t] && HIST[t].length > 1) draw(HIST[t]); else el.innerHTML = '<p class="empty">No price history for ' + esc(t) + ".</p>";
   }
   function priceOnly(t) { var x = t.toLowerCase().replace(/[^a-z ]/g, "").trim(); return ["price", "the price", "price dropped", "the price dropped", "price went down", "price went up"].indexOf(x) >= 0; }
   function renderWalk() {
@@ -461,6 +491,8 @@
     $("pick").addEventListener("change", function () { state.pick = $("pick").value; saveState(); path = []; current = "start"; renderDecide(); });
     $("add-row").addEventListener("click", function () { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "" }); saveState(); renderAll(); });
     $("load-example").addEventListener("click", loadExample);
+    $("data-file").addEventListener("change", function (e) { if (e.target.files[0]) importBundle(e.target.files[0]); e.target.value = ""; });
+    $("data-reset").addEventListener("click", function () { clearBundle().then(function () { return getJSON("data/demo.json"); }).then(function (b) { setData(b); renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
     $("export-csv").addEventListener("click", exportCSV);
     $("import-file").addEventListener("change", function (e) { if (e.target.files[0]) importCSV(e.target.files[0]); e.target.value = ""; });
     $("copy-csv").addEventListener("click", function () {
