@@ -7,7 +7,7 @@
   /* ============ state ============ */
   var DEFAULT_LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 };
   var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "" };
-  var DATA = null, CORR = null, CIDX = {}, HIST = {};
+  var DATA = null, CORR = null, CIDX = {}, HIST = {}, FIL = null;
   var memStore = {};
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return memStore[k] || null; } }
@@ -50,6 +50,16 @@
   function storedBundle() { return idb("readonly", function (s) { return s.get("bundle"); }).catch(function () { return memStore.bundle || null; }); }
   function storeBundle(b) { memStore.bundle = b; return idb("readwrite", function (s) { return s.put(b, "bundle"); }).catch(function () { /* kept in memory only */ }); }
   function clearBundle() { delete memStore.bundle; return idb("readwrite", function (s) { return s["delete"]("bundle"); }).catch(function () { /* ignore */ }); }
+  function storedFilings() { return idb("readonly", function (s) { return s.get("filings"); }).catch(function () { return memStore.filings || null; }); }
+  function storeFilings(b) { memStore.filings = b; return idb("readwrite", function (s) { return s.put(b, "filings"); }).catch(function () { /* memory only */ }); }
+  function clearFilings() { delete memStore.filings; return idb("readwrite", function (s) { return s["delete"]("filings"); }).catch(function () { /* ignore */ }); }
+  function validFilings(f) { return f && f.companies && typeof f.companies === "object"; }
+  function loadFilings() {
+    return storedFilings().then(function (f) {
+      if (validFilings(f)) { FIL = f; return; }
+      return getJSON("data/demo-filings.json").then(function (d) { FIL = d; });
+    }).catch(function () { FIL = null; });
+  }
   function setData(b) {
     DATA = b; CORR = b.corr; HIST = b.history || {}; CIDX = {};
     CORR.tickers.forEach(function (t, i) { CIDX[t] = i; });
@@ -65,18 +75,30 @@
     var fr = new FileReader();
     fr.onload = function () {
       var b; try { b = JSON.parse(String(fr.result)); } catch (e) { b = null; }
-      if (!validBundle(b)) { toast("That file is not a market-data bundle from fetch_data.py."); return; }
-      setData(b); storeBundle(b); renderBadge(); renderTickerList(); renderAll(); toast("Loaded " + Object.keys(b.tickers).length + " tickers, as of " + b.asOf + ".");
+      if (validBundle(b)) {
+        setData(b); storeBundle(b); renderBadge(); renderTickerList(); renderAll(); toast("Loaded " + Object.keys(b.tickers).length + " tickers, as of " + b.asOf + ".");
+      } else if (validFilings(b)) {
+        FIL = b; storeFilings(b); renderBadge(); renderAll(); toast("Loaded filings for " + Object.keys(b.companies).length + " companies.");
+      } else toast("Not a bundle from fetch_data.py or fetch_filings.py.");
     };
     fr.readAsText(file);
   }
   function renderBadge() {
     var b = $("data-badge");
+    renderFilBadge();
     if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Load a bundle made by scripts/fetch_data.py."; return; }
     if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: prices are synthetic. Run scripts/fetch_data.py on your machine and load the bundle."; return; }
     var age = daysSince(DATA.asOf);
+    renderFilBadge();
     b.className = "badge" + (age != null && age <= 4 ? " ok" : "");
     b.textContent = "Prices as of " + DATA.asOf + (age > 4 ? " (stale: run fetch_data.py again)" : "") + (DATA.failed && DATA.failed.length ? " · failed: " + DATA.failed.join(", ") : "");
+  }
+  function renderFilBadge() {
+    var b = $("fil-badge");
+    if (!FIL) { b.className = "badge"; b.textContent = "Filings: none loaded. Run scripts/fetch_filings.py and load out/filings.json."; return; }
+    var n = Object.keys(FIL.companies).length;
+    if (FIL.sample) { b.className = "badge"; b.textContent = "Filings: sample of real SEC data for " + Object.keys(FIL.companies).join(", ") + " (snapshot " + String(FIL.generated).slice(0, 10) + "). Run scripts/fetch_filings.py for your tickers."; return; }
+    b.className = "badge ok"; b.textContent = "Filings from SEC EDGAR for " + n + " companies, fetched " + String(FIL.generated).slice(0, 10);
   }
   function rho(a, b) {
     if (a === b) return 1;
@@ -84,6 +106,36 @@
     if (i == null || j == null) return null;
     var v = CORR.matrix[i][j];
     return v == null ? null : v;
+  }
+
+  /* ============ filing metrics and thesis rules ============ */
+  var METRICS = [
+    { k: "gm", label: "Gross margin", unit: "%" }, { k: "opMargin", label: "Operating margin", unit: "%" },
+    { k: "revenueYoY", label: "Revenue growth, year over year", unit: "%" }, { k: "ocfToNi", label: "Operating cash flow ÷ net income (12 months)", unit: "x" },
+    { k: "fcfMarginAfterSbc", label: "Free cash flow after SBC ÷ revenue (12 months)", unit: "%" }, { k: "dilutionYoY", label: "Diluted share count change, year over year", unit: "%" },
+    { k: "dso", label: "Days sales outstanding", unit: "days" }, { k: "rpoYoY", label: "Remaining performance obligations growth, year over year", unit: "%" },
+    { k: "interestCover", label: "Operating income ÷ interest (12 months)", unit: "x" }
+  ];
+  function metricDef(k) { for (var i = 0; i < METRICS.length; i++) if (METRICS[i].k === k) return METRICS[i]; return null; }
+  function mval(q, def) { var v = q && q.m ? q.m[def.k] : null; return v == null ? null : (def.unit === "%" ? v * 100 : v); }
+  function fmtM(v, def) { return v == null ? "n/a" : (def.unit === "%" ? v.toFixed(1) + "%" : def.unit === "x" ? v.toFixed(2) + "x" : v.toFixed(0) + " days"); }
+  function money(n) { if (n == null) return "n/a"; var a = Math.abs(n), s = n < 0 ? "-" : ""; return a >= 1e9 ? s + "$" + (a / 1e9).toFixed(1) + "B" : a >= 1e6 ? s + "$" + (a / 1e6).toFixed(0) + "M" : s + "$" + a.toFixed(0); }
+  function companyFor(t) { return FIL && FIL.companies ? FIL.companies[t] || null : null; }
+  /* A rule is tripped when its test has held for the last n quarters in a row. */
+  function evalRules(rules, company) {
+    return (rules || []).map(function (r) {
+      var def = metricDef(r.m), lvl = parseFloat(r.lvl), n = Math.max(1, +r.n || 1);
+      var out = { rule: r, def: def, status: "nodata", latest: null, run: 0, label: "" };
+      if (!def || !isFinite(lvl)) return out;
+      out.label = def.label + (r.op === "above" ? " rises above " : " falls below ") + fmtM(lvl, def) + (n > 1 ? " for " + n + " quarters" : "");
+      if (!company) return out;
+      var qs = company.quarters, vals = qs.map(function (q) { return mval(q, def); });
+      out.latest = vals[vals.length - 1];
+      if (out.latest == null) return out;
+      for (var i = vals.length - 1; i >= 0 && vals[i] != null && (r.op === "above" ? vals[i] > lvl : vals[i] < lvl); i--) out.run++;
+      out.status = out.run >= n ? "tripped" : "ok";
+      return out;
+    });
   }
 
   /* ============ portfolio math ============ */
@@ -96,7 +148,7 @@
       var value = sh * (price || cost);
       invested += value;
       rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value,
-        sector: d ? d.sector : "Unknown", name: d ? d.name : "", vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
+        rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
     var total = invested + (+state.cash || 0);
     rows.forEach(function (r) { r.w = total ? r.value / total : 0; });
@@ -118,6 +170,12 @@
       if (c != null && c > L.maxCorr) { pairs.push({ a: rows[i].t, b: rows[j].t, c: c }); flags.push({ lvl: "warn", k: "corr", t: rows[i].t, t2: rows[j].t, msg: rows[i].t + " and " + rows[j].t + " move together (correlation " + c.toFixed(2) + ", limit " + L.maxCorr + "). Holding both is closer to one bet." }); }
     }
     if (pv != null && pv > L.volBudget / 100) flags.push({ lvl: "bad", k: "vol", msg: "Estimated portfolio volatility is " + pct(pv) + " a year, over your " + L.volBudget + "% budget." });
+    rows.forEach(function (r) {
+      var co = companyFor(r.t);
+      if (!co) return;
+      evalRules(r.rules, co).forEach(function (e) { if (e.status === "tripped") flags.push({ lvl: "bad", k: "rule", t: r.t, msg: r.t + ": your rule \"" + e.label + "\" is true (latest " + fmtM(e.latest, e.def) + ")." }); });
+      co.flags.forEach(function (f) { flags.push({ lvl: f.lvl === "info" ? "info" : "warn", k: "filing", t: r.t, msg: r.t + ": " + f.msg }); });
+    });
     rows.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
     return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs };
   }
@@ -192,8 +250,10 @@
     h += "<h3 style=\"margin-top:14px\">Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt>Estimated volatility (annual)</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs " + L.volBudget + "% budget" : "n/a") + "</dd>" +
       "<dt>Pairs over correlation limit</dt><dd class=\"" + (d.pairs.length ? "amb" : "") + "\">" + d.pairs.length + "</dd></dl>";
     if (d.assumed) h += "<p class=\"small-note\">Some pairs had no correlation data and were assumed at 0.5.</p>";
-    h += "<h3 style=\"margin-top:14px\">Flags</h3>";
-    h += d.flags.length ? '<ul class="flags">' + d.flags.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
+    var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule"; }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; });
+    h += "<h3 style=\"margin-top:14px\">Limit flags</h3>";
+    h += lim.length ? '<ul class="flags">' + lim.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
+    if (fl.length) h += "<h3 style=\"margin-top:14px\">From filings and your thesis rules</h3><ul class=\"flags\">" + fl.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     el.innerHTML = h;
   }
 
@@ -232,6 +292,8 @@
       if (secW + a > L.maxSector / 100) notes.push(c.sector === "Unknown" ? "" : "would breach sector limit");
       if (c.maxdd != null && -c.maxdd > L.ddBudget / 100) notes.push("past drawdown budget");
       if (pvNew != null && pvNew > L.volBudget / 100) notes.push("portfolio over vol budget");
+      var co = companyFor(t), nf = co ? co.flags.filter(function (f) { return f.lvl === "warn"; }).length : 0;
+      if (nf) notes.push(nf + " filing flag" + (nf > 1 ? "s" : ""));
       out.push({ t: t, c: c, room: room, avgC: avgC, pvNew: pvNew, score: score, notes: notes.filter(Boolean) });
     });
     out.sort(function (x, y) { return y.score - x.score; });
@@ -282,6 +344,9 @@
   }
   function exitTax(s) { return s.pl < 0 ? [taxLoss(s)] : s.pl > 0 ? taxGain(s) : []; }
 
+  function ruleLines(c) {
+    return evalRules(c.h.rules, companyFor(c.h.t)).filter(function (e) { return e.status === "tripped"; }).map(function (e) { return "Your own rule has tripped: " + e.label + " (latest " + fmtM(e.latest, e.def) + ")."; });
+  }
   var L = {
     L_hold: { kind: "hold", title: "Hold. No action.", text: "The thesis stands and there is no trigger to act on.", facts: function (c) {
       var f = ["Next check: thesis metrics at the next quarterly filing; size and valuation monthly."];
@@ -307,9 +372,9 @@
       }
       return f; } },
     L_exit: { kind: "sell", title: "Re-evaluate. Reduce or exit.", text: "New information broke the case, or you would not buy it today for a reason that is not the price.", facts: function (c) {
-      return ["Decide the exit size now, by thesis: all, or down to a smaller weight you would hold."].concat(exitTax(c.s), ["Compare with a hedge: a protective put or a collar keeps the shares but floors the loss. Puts cost more when implied volatility is high."]); } },
+      return ruleLines(c).concat(["Decide the exit size now, by thesis: all, or down to a smaller weight you would hold."], exitTax(c.s), ["Compare with a hedge: a protective put or a collar keeps the shares but floors the loss. Puts cost more when implied volatility is high."]); } },
     L_review: { kind: "wait", title: "Review at the next filing. Do not act mid-quarter.", text: "One bad quarter inside your stated tolerance is a flag, not a verdict.", facts: function () {
-      return ["Note the metric, the level, and the date in the journal.", "Set the kill level now: the value at which a second miss means exit.", "Re-check at the next 10-Q."]; } },
+      return ruleLines(c).concat(["Note the metric, the level, and the date in the journal.", "Set the kill level now: the value at which a second miss means exit.", "Re-check at the next 10-Q."]); } },
     L_trimval: { kind: "sell", title: "Trim on valuation.", text: "The business is fine and the price implies more growth than you believe. Sell part, keep the thesis.", facts: function (c) {
       return ["Work backward from the price: what growth rate does " + usd2(c.s.price) + " assume, and do you believe it?", "Trim toward your target weight rather than all at once."].concat(exitTax(c.s)); } },
     L_balance: { kind: "sell", title: "Trim for balance.", text: "A limit you set is breached and the thesis is intact, so the fix is size, not conviction.", facts: function (c) {
@@ -342,10 +407,13 @@
     renderPick();
     var c = ctxFor(), walk = $("walk");
     if (!c) { walk.innerHTML = '<p class="empty">Add a holding on the Portfolio tab first.</p>'; $("stats").innerHTML = ""; $("chart").innerHTML = ""; $("autoflags").innerHTML = ""; return; }
-    var mine = c.d.flags.filter(function (x) { return x.t === c.s.ticker || x.t2 === c.s.ticker || (x.k === "sector" && x.s === c.s.sector) || x.k === "vol"; });
-    $("autoflags").innerHTML = mine.length ? '<ul class="flags" style="margin-top:12px">' + mine.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + '</ul><div class="row-actions" style="margin-top:10px"><button class="btn ghost small" type="button" id="go-balance">Start from the balance branch</button></div>' : "";
+    var mine = c.d.flags.filter(function (x) { return (x.k !== "filing") && (x.t === c.s.ticker || x.t2 === c.s.ticker || (x.k === "sector" && x.s === c.s.sector) || x.k === "vol"); });
+    var hasRule = mine.some(function (x) { return x.k === "rule"; }), hasBal = mine.some(function (x) { return x.k !== "rule" && x.k !== "dd" && x.k !== "nodata"; });
+    $("autoflags").innerHTML = mine.length ? '<ul class="flags" style="margin-top:12px">' + mine.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + '</ul><div class="row-actions" style="margin-top:10px">' +
+      (hasRule ? '<button class="btn ghost small" type="button" id="go-thesis">Start from the thesis branch</button>' : "") + (hasBal ? '<button class="btn ghost small" type="button" id="go-balance">Start from the balance branch</button>' : "") + "</div>" : "";
     var gb = $("go-balance"); if (gb) gb.addEventListener("click", function () { path = [{ q: T.start.q, a: "A balance limit is breached", from: "start" }]; current = "balance"; renderWalk(); });
-    renderStatsPanel(c); renderWalk(); renderChart(c);
+    var gt = $("go-thesis"); if (gt) gt.addEventListener("click", function () { path = [{ q: T.start.q, a: "A thesis metric broke", from: "start" }]; current = "thesis_broke"; renderWalk(); });
+    renderStatsPanel(c); renderWalk(); renderChart(c); renderRules(c); renderFilings(c);
   }
   function renderStatsPanel(c) {
     var s = c.s, h = c.h, cls = s.pl < 0 ? "neg" : "pos";
@@ -374,6 +442,48 @@
         '<text x="' + p.l + '" y="' + (H - 6) + '">' + pts[0][0] + '</text><text x="' + (W - p.r) + '" y="' + (H - 6) + '" text-anchor="end">' + last[0] + "</text></svg>";
     };
     if (HIST[t] && HIST[t].length > 1) draw(HIST[t]); else el.innerHTML = '<p class="empty">No price history for ' + esc(t) + ".</p>";
+  }
+  function renderRules(c) {
+    var el = $("rules-panel"), h = c.h, co = companyFor(h.t), ev = evalRules(h.rules, co);
+    var html = "<h2>Thesis kill rules</h2><p class=\"small-note\" style=\"margin:6px 0 12px\">Write the metric and the level where you would change your mind, before the price tempts you. A rule trips when it has held for the number of quarters you pick.</p>";
+    if (!h.rules.length) html += '<p class="empty" style="padding-top:0">No rules for ' + esc(h.t) + " yet.</p>";
+    h.rules.forEach(function (r, i) {
+      var e = ev[i];
+      html += '<div class="rule-row"><select data-r="m" data-i="' + i + '" aria-label="Metric">' + METRICS.map(function (m) { return '<option value="' + m.k + '"' + (m.k === r.m ? " selected" : "") + ">" + esc(m.label) + "</option>"; }).join("") + "</select>" +
+        '<select data-r="op" data-i="' + i + '" aria-label="Test"><option value="below"' + (r.op !== "above" ? " selected" : "") + '>falls below</option><option value="above"' + (r.op === "above" ? " selected" : "") + ">rises above</option></select>" +
+        '<input type="number" step="any" data-r="lvl" data-i="' + i + '" value="' + esc(r.lvl) + '" aria-label="Level">' +
+        '<select data-r="n" data-i="' + i + '" aria-label="Quarters">' + [1, 2, 3, 4].map(function (n) { return '<option value="' + n + '"' + (+r.n === n ? " selected" : "") + ">" + n + " qtr" + (n > 1 ? "s" : "") + "</option>"; }).join("") + "</select>" +
+        '<button class="btn ghost small" type="button" data-rdel="' + i + '" aria-label="Remove rule">×</button></div>' +
+        '<div class="rule-status ' + (e.status === "tripped" ? "tripped" : e.status === "ok" ? "ok" : "") + '">' + (e.status === "nodata" ? (co ? "No value for this metric yet." : "No filing data for " + esc(h.t) + ".") : (e.status === "tripped" ? "Tripped" : "Not tripped") + ": latest " + fmtM(e.latest, e.def) + (e.run ? ", true for " + e.run + " quarter" + (e.run > 1 ? "s" : "") + " in a row" : "")) + "</div>";
+    });
+    if (h.rules.length < 3) html += '<button class="btn ghost small" type="button" id="add-rule">Add rule</button>';
+    el.innerHTML = html;
+    Array.prototype.forEach.call(el.querySelectorAll("[data-r]"), function (inp) {
+      inp.addEventListener("change", function () { state.holdings[h.idx].rules[+inp.getAttribute("data-i")][inp.getAttribute("data-r")] = inp.value; saveState(); renderAll(true); });
+    });
+    Array.prototype.forEach.call(el.querySelectorAll("[data-rdel]"), function (b) {
+      b.addEventListener("click", function () { state.holdings[h.idx].rules.splice(+b.getAttribute("data-rdel"), 1); saveState(); renderAll(true); });
+    });
+    var add = $("add-rule");
+    if (add) add.addEventListener("click", function () { var hh = state.holdings[h.idx]; hh.rules = hh.rules || []; hh.rules.push({ m: "gm", op: "below", lvl: "", n: 2 }); saveState(); renderAll(true); });
+  }
+  function renderFilings(c) {
+    var el = $("fil-panel"), co = companyFor(c.h.t);
+    var html = "<h2>Filing metrics</h2>";
+    if (!co) { el.innerHTML = html + '<p class="empty">No filing data for ' + esc(c.h.t || "this holding") + ". Funds and ETFs file no financial statements. For stocks, run scripts/fetch_filings.py and load out/filings.json.</p>"; return; }
+    var L0 = co.latest;
+    html += '<p class="small-note" style="margin:6px 0 12px">' + esc(co.name) + (L0 ? ". Latest: " + esc(L0.form) + " filed " + esc(L0.filed) + " (period ending " + esc(L0.periodEnd) + ")." : ".") + " Quarters are rebuilt from the SEC's year-to-date figures.</p>";
+    var qs = co.quarters.slice(-8).reverse();
+    var cell = function (v, def) { return v == null ? "n/a" : fmtM(v, def); };
+    html += '<div class="table-scroll"><table><thead><tr><th>Quarter end</th><th class="num">Revenue</th><th class="num">YoY</th><th class="num">Gross margin</th><th class="num">Op. margin</th><th class="num">OCF ÷ NI</th><th class="num">FCF after SBC</th><th class="num">Share count YoY</th><th class="num">DSO</th></tr></thead><tbody>' +
+      qs.map(function (q) {
+        return "<tr><td>" + esc(q.end) + '</td><td class="num">' + money(q.revenue) + '</td><td class="num">' + cell(mval(q, metricDef("revenueYoY")), metricDef("revenueYoY")) + '</td><td class="num">' + cell(mval(q, metricDef("gm")), metricDef("gm")) + '</td><td class="num">' + cell(mval(q, metricDef("opMargin")), metricDef("opMargin")) +
+          '</td><td class="num">' + cell(mval(q, metricDef("ocfToNi")), metricDef("ocfToNi")) + '</td><td class="num">' + money(q.fcfAfterSbc) + '</td><td class="num">' + cell(mval(q, metricDef("dilutionYoY")), metricDef("dilutionYoY")) + '</td><td class="num">' + cell(mval(q, metricDef("dso")), metricDef("dso")) + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+    html += "<p class=\"small-note\" style=\"margin-top:8px\">OCF ÷ NI is operating cash flow over net income across the last 12 months. Cash-flow items are quarterly differences of year-to-date figures.</p>";
+    if (co.notes && co.notes.length) html += '<ul class="flags">' + co.notes.map(function (n) { return '<li class="info">' + esc(n) + "</li>"; }).join("") + "</ul>";
+    html += "<h3 style=\"margin-top:14px\">What the filings flag</h3>" + (co.flags.length ? '<ul class="flags">' + co.flags.map(function (f) { return '<li class="' + (f.lvl === "info" ? "info" : "warn") + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">No red flags from the checks in your notes.</li></ul>');
+    el.innerHTML = html;
   }
   function priceOnly(t) { var x = t.toLowerCase().replace(/[^a-z ]/g, "").trim(); return ["price", "the price", "price dropped", "the price dropped", "price went down", "price went up"].indexOf(x) >= 0; }
   function renderWalk() {
@@ -491,8 +601,8 @@
     $("pick").addEventListener("change", function () { state.pick = $("pick").value; saveState(); path = []; current = "start"; renderDecide(); });
     $("add-row").addEventListener("click", function () { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "" }); saveState(); renderAll(); });
     $("load-example").addEventListener("click", loadExample);
-    $("data-file").addEventListener("change", function (e) { if (e.target.files[0]) importBundle(e.target.files[0]); e.target.value = ""; });
-    $("data-reset").addEventListener("click", function () { clearBundle().then(function () { return getJSON("data/demo.json"); }).then(function (b) { setData(b); renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
+    $("data-file").addEventListener("change", function (e) { Array.prototype.forEach.call(e.target.files, importBundle); e.target.value = ""; });
+    $("data-reset").addEventListener("click", function () { Promise.all([clearBundle(), clearFilings()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
     $("export-csv").addEventListener("click", exportCSV);
     $("import-file").addEventListener("change", function (e) { if (e.target.files[0]) importCSV(e.target.files[0]); e.target.value = ""; });
     $("copy-csv").addEventListener("click", function () {
@@ -512,7 +622,7 @@
 
   loadState();
   bindLimits();
-  loadData().then(function () {
+  Promise.all([loadData(), loadFilings()]).then(function () {
     renderBadge(); renderTickerList(); renderHoldings(); renderBalance();
     showTab(location.hash.slice(1));
   });

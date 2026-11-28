@@ -16,9 +16,10 @@
     <div class="data-row">
       <div id="data-badge" class="badge" role="status">Loading data…</div>
       <label class="btn ghost small filebtn" for="data-file">Load market data</label>
-      <input id="data-file" type="file" accept=".json,application/json" hidden>
+      <input id="data-file" type="file" accept=".json,application/json" multiple hidden>
       <button class="btn ghost small" id="data-reset" type="button">Use demo data</button>
     </div>
+    <div id="fil-badge" class="badge" role="status"></div>
   </header>
   <p class="disclaimer">Learning tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
 
@@ -79,6 +80,8 @@
       <div class="col">
         <div class="panel"><h2>The numbers</h2><dl class="stats" id="stats" style="margin-top:14px"></dl></div>
         <div class="panel"><h2>Price history</h2><div id="chart" class="chart"></div></div>
+        <div class="panel" id="rules-panel"></div>
+        <div class="panel" id="fil-panel"></div>
       </div>
     </div>
   </section>

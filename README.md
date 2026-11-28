@@ -24,6 +24,22 @@ Until you load a bundle the app shows synthetic demo data under a red banner. Re
 
 To publish the app: repo **Settings > Pages**, deploy from branch `main`, folder `/docs`.
 
+## Filing metrics (SEC EDGAR)
+
+`scripts/fetch_filings.py` reads the SEC's free XBRL company-facts API and writes `out/filings.json`. Load it with the same **Load market data** button (you can pick both files at once).
+
+```
+SEC_USER_AGENT="Your Name you@example.com" python scripts/fetch_filings.py
+```
+
+The SEC requires every script to identify itself, so set `SEC_USER_AGENT` to your name and contact. It is sent to the SEC only and is never written to any output. SEC data is public domain, but the file stays git-ignored because it lists your watchlist.
+
+For each stock it rebuilds discrete quarters from 10-Q and 10-K data (cash-flow items are year-to-date differences) and computes gross and operating margin, revenue growth, operating cash flow over net income, free cash flow after stock-based compensation, share-count change, days sales outstanding, remaining performance obligations growth, interest coverage and capex against depreciation. It raises plain-language flags for the red flags in the study notes. Banks and insurers have no gross margin, so no flags are raised for them. Funds and ETFs have no filings and are skipped. A `cik` column in your watchlist overrides the ticker lookup.
+
+In the Decide tab, **Thesis kill rules** lets you write up to three rules per holding, such as "gross margin falls below 45% for 2 quarters". A tripped rule shows as a flag and offers the thesis branch of the decision tree.
+
+The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the filings panel works on the demo.
+
 ## Caveats
 
 yfinance scrapes Yahoo's endpoints, so it can break or be rate limited without notice. The script downloads in batches of 20 with pauses and retries a failed batch. A ticker that returns nothing is listed in the app's badge as failed.

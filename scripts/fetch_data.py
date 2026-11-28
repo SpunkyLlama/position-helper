@@ -50,7 +50,7 @@ def read_watchlist():
             t = (r.get("ticker") or "").strip().upper()
             if t and not t.startswith("#"):
                 rows.append({"ticker": t, "sector": (r.get("sector") or "Unknown").strip(),
-                             "name": (r.get("name") or "").strip()})
+                             "name": (r.get("name") or "").strip(), "cik": (r.get("cik") or "").strip()})
     seen, out = set(), []
     for r in rows:
         if r["ticker"] not in seen:
