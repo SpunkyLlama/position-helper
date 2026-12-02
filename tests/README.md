@@ -18,6 +18,14 @@ node tests/magnificent7.test.cjs
 
 They run against the committed demo bundle and check only what does not depend on prices: weights, sector totals, the flags each limit set trips, the exact trim arithmetic, screening order, and thesis kill rules against the sample SEC data. The equal-weight portfolio should trip, as stock / sector flags: Bogle-style 7 / 1, Buffett-style 0 / 1, Ackman-style 0 / 0, Burry-style 7 / 3, barbell 7 / 3. The limit sets are illustrative, defined at the top of the test file. They are not those investors' actual rules.
 
+## Run the dark-mode check
+
+```
+node tests/darkmode.test.cjs
+```
+
+Same Playwright setup, same demo bundle and Magnificent 7 holdings. It checks that the OS dark and light preferences and the `data-theme` override (in both directions) change the page as expected, that every visible piece of text on the four tabs meets WCAG AA contrast (4.5:1, or 3:1 for large text), and that nothing overflows horizontally at 390px in dark mode. It does not check chart colours, borders or focus rings, and it has not been run against real data.
+
 ## Check by hand with real data
 
 Volatility, correlation and drawdown come from your price bundle, so they cannot be asserted on synthetic demo data. After loading a real bundle with the equal-weight fixture, look at:
