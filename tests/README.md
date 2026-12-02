@@ -1,0 +1,32 @@
+# Magnificent 7 test case
+
+Use this before putting in real numbers. The seven (AAPL, MSFT, GOOGL, AMZN, NVDA, META, TSLA) are a good stress test: seven names, but only three GICS sectors, and all seven are crowded consensus holdings.
+
+## Fixtures
+
+Both CSVs use a fixed `price_override` of $100, so weights are the same whatever market data is loaded. Import either one with **Import CSV** on the Portfolio tab. Shares, costs and dates are made up.
+
+- `magnificent7.csv`: equal weight, $10,000 each. Each stock is 14.3%. Technology (AAPL, MSFT, NVDA) is 42.9%, Communication (GOOGL, META) 28.6%, Consumer Discretionary (AMZN, TSLA) 28.6%.
+- `magnificent7-drift.csv`: NVDA has grown to $40,000 of a $100,000 portfolio (40%). Technology is 60%.
+
+## Run the automated checks
+
+```
+npm i -D playwright
+node tests/magnificent7.test.cjs
+```
+
+They run against the committed demo bundle and check only what does not depend on prices: weights, sector totals, the flags each limit set trips, the exact trim arithmetic, screening order, and thesis kill rules against the sample SEC data. The equal-weight portfolio should trip, as stock / sector flags: Bogle-style 7 / 1, Buffett-style 0 / 1, Ackman-style 0 / 0, Burry-style 7 / 3, barbell 7 / 3. The limit sets are illustrative, defined at the top of the test file. They are not those investors' actual rules.
+
+## Check by hand with real data
+
+Volatility, correlation and drawdown come from your price bundle, so they cannot be asserted on synthetic demo data. After loading a real bundle with the equal-weight fixture, look at:
+
+1. **Correlation.** How many of the 21 pairs exceed 0.6? Names that share an AI-spending driver should cluster. If the sector cap is the only limit that trips, correlation is telling you more than the labels do.
+2. **Volatility.** Is the estimated portfolio volatility close to the average stock's, or well below it? A big gap means diversification is working. A small one means seven positions behave like one.
+3. **Drawdown.** Which names exceed a 25% and a 45% drawdown budget over the last year?
+4. **Screen tab.** Do the top candidates come from sectors the seven do not cover? Do any rank high mainly because the correlation window was calm?
+
+## What the test case teaches
+
+Count of names is not diversification. A single-stock wipeout is the wrong test for megacaps. The real risk is the shared factor: if all seven fall 40% together, an equal-weight portfolio is down 40% however many positions it has.
