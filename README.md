@@ -3,8 +3,10 @@
 A static web app (GitHub Pages) plus a local Python script that fetches prices.
 
 - **Decide**: a decision tree for a stock you own, with the arithmetic for your position.
-- **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown.
+- **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it.
 - **Screen**: ranks stocks in your watchlist that you don't own by how much they help those limits.
+- **What if** (in the Decide tab): sliders for a target price, a horizon and a volatility band, and an add-shares box, so you can see what a price or a purchase does to value, cost basis, weight, limits and estimated volatility.
+- **Descriptive stats**: min, max, median, mean and sample standard deviation for one stock's last year of prices, returns and volume (Decide), across your positions (Portfolio) and across the whole watchlist (Screen).
 
 Learning tool, not financial advice.
 
@@ -40,13 +42,21 @@ In the Decide tab, **Thesis kill rules** lets you write up to three rules per ho
 
 The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the filings panel works on the demo.
 
+## How the What if panel works
+
+The price band assumes the log price is normally distributed with the stock's past-year volatility, a median at today's price, no drift and no dividends. The chance of reaching a target is read off that distribution. It describes a range from past volatility, which understates a crash. It does not predict a price, and the probability is only as good as that assumption.
+
+Add shares: the purchase is paid with new money by default, so the portfolio total rises by the market value of the added shares. Tick "Pay from cash" to fund it from the cash in the portfolio instead. Taxes, commissions and slippage are not modeled. The volume figure is the added shares as a share of one typical day's volume. No threshold is applied: how much is too much is your call.
+
+Standard deviations are the sample kind (divide by n minus 1). With only a handful of positions, read them as a description of what you hold.
+
 ## Caveats
 
 yfinance scrapes Yahoo's endpoints, so it can break or be rate limited without notice. The script downloads in batches of 20 with pauses and retries a failed batch. A ticker that returns nothing is listed in the app's badge as failed.
 
 ## Bundle contents
 
-`scripts/fetch_data.py` (stats are standard library; the fetch needs pandas and yfinance) writes one JSON file: last close and 1-year volatility, max drawdown and return per ticker; the correlation of daily log returns over 252 trading days; about 1 year of `[date, close, adjClose]` history for the chart.
+`scripts/fetch_data.py` (stats are standard library; the fetch needs pandas and yfinance) writes one JSON file: last close and 1-year volatility, max drawdown and return per ticker; the average daily volume in shares over the last 30 trading days; the correlation of daily log returns over 252 trading days; about 1 year of `[date, close, adjClose, volume]` history for the chart and the stats. Volume is `null` for a day Yahoo returns none. A bundle made before volume was added still loads: volume columns show n/a and the volume stat rows say "no data".
 
 ## Screening score
 

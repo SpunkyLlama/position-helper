@@ -4,7 +4,8 @@
 Run this on your own machine. It reads watchlist.csv, downloads daily prices
 with yfinance, and writes ONE bundle file for the app to load:
 
-  out/market-data.json   last close + risk stats, correlation matrix, ~2y history
+  out/market-data.json   last close + risk stats + average volume, correlation matrix, ~1y history
+                         (history rows are [date, close, adjClose, volume])
 
 Yahoo data is for personal use only (see the yfinance PyPI page), so the bundle
 is git-ignored and never published. Load it in the app with "Load market data".
@@ -41,6 +42,7 @@ BACKOFF = float(os.environ.get("RATE_LIMIT_BACKOFF", "60"))  # seconds to wait b
 MAX_RETRIES = 3
 MIN_OBS = 60            # fewer observations than this -> no risk stats
 MIN_COMMON = 120        # fewer shared return dates than this -> no correlation
+ADV_DAYS = 30           # trading days averaged for average daily volume (shares)
 
 
 def read_watchlist():
@@ -61,15 +63,18 @@ def read_watchlist():
 
 # -------------------------------------------------------------- yfinance ----
 def rows_from_frame(df, ticker):
-    """One ticker's [[date, close, adjClose], ...] out of a yfinance.download frame."""
+    """One ticker's [[date, close, adjClose, volume], ...] out of a yfinance.download frame.
+    volume is None where Yahoo returned none (it is shares traded that day)."""
     import pandas as pd
     sub = df[ticker] if isinstance(df.columns, pd.MultiIndex) else df
     if "Close" not in sub.columns:
         return []
     sub = sub.dropna(subset=["Close"])
     adj = sub["Adj Close"] if "Adj Close" in sub.columns else sub["Close"]
-    return [[idx.strftime("%Y-%m-%d"), round(float(c), 4), round(float(a), 4) if a == a else round(float(c), 4)]
-            for idx, c, a in zip(sub.index, sub["Close"], adj)]
+    vol = sub["Volume"] if "Volume" in sub.columns else [float("nan")] * len(sub)
+    return [[idx.strftime("%Y-%m-%d"), round(float(c), 4), round(float(a), 4) if a == a else round(float(c), 4),
+             int(v) if v == v else None]
+            for idx, c, a, v in zip(sub.index, sub["Close"], adj, vol)]
 
 
 def yf_histories(tickers):
@@ -114,14 +119,16 @@ def demo_history(tickers):
         d -= dt.timedelta(days=1)
     days.reverse()
     market = [rng.gauss(0.0004, 0.010) for _ in days]
+    vrng = random.Random(11)  # volume has its own generator so prices stay identical to earlier demo bundles
     out = {}
     for t in tickers:
         beta = rng.uniform(0.2, 1.5)
         idio = rng.uniform(0.006, 0.020)
         p, rows = rng.uniform(25, 400), []
+        base_vol = vrng.uniform(1e6, 5e7)
         for i, day in enumerate(days):
             p *= math.exp(beta * market[i] + rng.gauss(0.0001, idio))
-            rows.append([day.isoformat(), round(p, 4), round(p, 4)])
+            rows.append([day.isoformat(), round(p, 4), round(p, 4), int(base_vol * math.exp(vrng.gauss(0, 0.35)))])
         out[t] = rows
     return out
 
@@ -139,13 +146,20 @@ def risk_stats(rows):
     rets = [r for _, r in log_returns(w)]
     vol = statistics.pstdev(rets) * math.sqrt(252)
     peak, maxdd = w[0][2], 0.0
-    for _, _, adj in w:
+    for row in w:
+        adj = row[2]
         peak = max(peak, adj)
         maxdd = min(maxdd, adj / peak - 1)
     hi = max(r[2] for r in w)
     lo = min(r[2] for r in w)
     return {"ret1y": round(w[-1][2] / w[0][2] - 1, 4), "vol": round(vol, 4), "maxdd": round(maxdd, 4),
             "ddHigh": round(w[-1][2] / hi - 1, 4), "n": len(w)}
+
+
+def avg_volume(rows):
+    """Mean daily volume (shares) over the last ADV_DAYS rows; None if too few days have volume."""
+    vols = [r[3] for r in rows[-ADV_DAYS:] if len(r) > 3 and r[3]]
+    return round(sum(vols) / len(vols)) if len(vols) >= ADV_DAYS // 2 else None
 
 
 def pearson(a, b):
@@ -183,6 +197,9 @@ def build_bundle(wl, histories, failed, demo):
         stats = risk_stats(rows)
         if stats:
             entry.update(stats)
+        adv = avg_volume(rows)
+        if adv is not None:
+            entry["adv"] = adv
         tickers[r["ticker"]] = entry
     as_of = max(v["date"] for v in tickers.values())
     keep = WINDOW + 5
