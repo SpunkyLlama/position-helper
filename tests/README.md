@@ -30,3 +30,20 @@ Volatility, correlation and drawdown come from your price bundle, so they cannot
 ## What the test case teaches
 
 Count of names is not diversification. A single-stock wipeout is the wrong test for megacaps. The real risk is the shared factor: if all seven fall 40% together, an equal-weight portfolio is down 40% however many positions it has.
+
+## What-if, volume and descriptive-stats tests
+
+```
+node tests/whatif.test.cjs
+```
+
+Same setup and the same demo bundle. It checks, with expected values worked out by hand (the arithmetic is in the test's comments) or recomputed from `docs/data/demo.json` by independent code:
+
+- the sample standard deviation, median, min and max across positions, against the drift fixture;
+- the market-value input setting the share count;
+- the volume columns (average daily volume, position as a share of it);
+- add-shares arithmetic: cost, new average cost, weight, sector weight, gain at today's price and at a target, paying from cash, and the limit flags;
+- the price scenario: band edges at 1 and 2 sigma and at 12 and 36 months, the slider and the typed target, and the model probability against a numerically integrated normal CDF;
+- descriptive stats for one stock and across the watchlist.
+
+Not covered: layout beyond the dark-mode and 390px overflow checks, and anything that needs a real bundle (real volume, real volatility). The yfinance volume parse was tested only against a fake `(ticker, field)` frame, like the rest of the live fetch.

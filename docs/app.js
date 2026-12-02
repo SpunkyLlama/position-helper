@@ -27,6 +27,32 @@
   function pct(n, d) { return (n * 100).toFixed(d == null ? 1 : d) + "%"; }
   function sgn(n, d) { return (n > 0 ? "+" : "") + pct(n, d); }
   function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+  function compact(n) { if (n == null) return "n/a"; var a = Math.abs(n); return a >= 1e9 ? (n / 1e9).toFixed(2) + "B" : a >= 1e6 ? (n / 1e6).toFixed(2) + "M" : a >= 1e3 ? (n / 1e3).toFixed(1) + "K" : n.toFixed(0); }
+  function pctSmall(v) { return v == null ? "n/a" : v === 0 ? "0%" : v >= 0.01 ? pct(v, 1) : v >= 0.0001 ? pct(v, 2) : "<0.01%"; }
+  /* Normal CDF (Abramowitz and Stegun 7.1.26 for erf, error under 1.5e-7). */
+  function erf(x) { var sg = x < 0 ? -1 : 1, t; x = Math.abs(x); t = 1 / (1 + 0.3275911 * x); return sg * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x)); }
+  function normCdf(z) { return 0.5 * (1 + erf(z / Math.SQRT2)); }
+  /* Descriptive stats. SD is the sample standard deviation (divide by n - 1). labels (optional) name the min and max. */
+  function describe(vals, labels) {
+    var xs = [], ls = [], i, n, sum = 0, ss = 0, mean, imin = 0, imax = 0, sorted, mid;
+    for (i = 0; i < vals.length; i++) if (vals[i] != null && isFinite(vals[i])) { xs.push(vals[i]); ls.push(labels ? labels[i] : ""); }
+    n = xs.length; if (!n) return null;
+    for (i = 0; i < n; i++) { sum += xs[i]; if (xs[i] < xs[imin]) imin = i; if (xs[i] > xs[imax]) imax = i; }
+    mean = sum / n;
+    for (i = 0; i < n; i++) ss += (xs[i] - mean) * (xs[i] - mean);
+    sorted = xs.slice().sort(function (a, b) { return a - b; }); mid = Math.floor(n / 2);
+    return { n: n, min: xs[imin], minL: ls[imin], max: xs[imax], maxL: ls[imax], med: n % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2, mean: mean, sd: n > 1 ? Math.sqrt(ss / (n - 1)) : null };
+  }
+  /* rows: [{ label, d: describe(...), f: formatter }] */
+  function statsTable(rows, note) {
+    var cell = function (v, f) { return v == null ? "n/a" : f(v); };
+    return '<div class="table-scroll"><table class="stats-table"><thead><tr><th>Measure</th><th class="num">n</th><th class="num">Min</th><th class="num">Median</th><th class="num">Mean</th><th class="num">Max</th><th class="num">Std dev</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        if (!r.d) return "<tr><td>" + esc(r.label) + '</td><td class="num" colspan="6">no data</td></tr>';
+        var d = r.d, f = r.f;
+        return "<tr><td>" + esc(r.label) + '</td><td class="num">' + d.n + '</td><td class="num">' + f(d.min) + (d.minL ? '<div class="sub">' + esc(d.minL) + "</div>" : "") + '</td><td class="num">' + f(d.med) + '</td><td class="num">' + f(d.mean) + '</td><td class="num">' + f(d.max) + (d.maxL ? '<div class="sub">' + esc(d.maxL) + "</div>" : "") + '</td><td class="num">' + cell(d.sd, f) + "</td></tr>";
+      }).join("") + "</tbody></table></div>" + '<p class="small-note" style="margin-top:8px">' + note + " Std dev is the sample standard deviation (n \u2212 1). With few positions, treat these as a description of what you hold, not as a distribution.</p>";
+  }
   function toast(m) { var t = $("toast"); t.textContent = m; setTimeout(function () { t.textContent = ""; }, 2500); }
   function daysSince(iso) { if (!iso) return null; var d = Date.parse(iso); return isFinite(d) ? Math.max(0, Math.floor((Date.now() - d) / 86400000)) : null; }
 
@@ -148,7 +174,7 @@
       var value = sh * (price || cost);
       invested += value;
       rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value,
-        rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
+        rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
     var total = invested + (+state.cash || 0);
     rows.forEach(function (r) { r.w = total ? r.value / total : 0; });
@@ -212,22 +238,28 @@
   function renderHoldings() {
     var d = derive(), t = $("holdings");
     if (!state.holdings.length) { t.innerHTML = '<tbody><tr><td class="empty">No holdings yet. Add one, import a CSV, or load the example (made-up positions on demo or real tickers, not yours).</td></tr></tbody>'; return; }
-    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\">Value</th><th class=\"num\">Weight</th><th></th></tr></thead><tbody>" +
+    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th class=\"num\">Weight</th><th></th></tr></thead><tbody>" +
       state.holdings.map(function (h, i) {
         var r = d.rows[i];
         return "<tr><td><input class=\"holdings-input\" list=\"tickers\" data-f=\"t\" data-i=\"" + i + "\" value=\"" + esc(h.t) + "\" aria-label=\"Ticker\"></td>" +
-          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"1\" data-f=\"sh\" data-i=\"" + i + "\" value=\"" + esc(h.sh) + "\" aria-label=\"Shares\"></td>" +
+          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"any\" data-f=\"sh\" data-i=\"" + i + "\" value=\"" + esc(h.sh) + "\" aria-label=\"Shares\"></td>" +
+          "<td class=\"num\"><input class=\"holdings-input mv\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"mv\" data-i=\"" + i + "\" value=\"" + (r.value ? r.value.toFixed(2) : "") + "\" aria-label=\"Market value\"></td>" +
           "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"cost\" data-i=\"" + i + "\" value=\"" + esc(h.cost) + "\" aria-label=\"Average cost\"></td>" +
           "<td><input class=\"holdings-input wide\" type=\"date\" data-f=\"acq\" data-i=\"" + i + "\" value=\"" + esc(h.acq) + "\" aria-label=\"Acquired\"></td>" +
           "<td><select data-f=\"acct\" data-i=\"" + i + "\" aria-label=\"Account\"><option value=\"taxable\"" + (h.acct !== "ira" ? " selected" : "") + ">Taxable</option><option value=\"ira\"" + (h.acct === "ira" ? " selected" : "") + ">IRA / 401k</option></select></td>" +
           "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"ovr\" data-i=\"" + i + "\" value=\"" + esc(h.ovr) + "\" placeholder=\"" + (r.price && !(+h.ovr > 0) ? r.price.toFixed(2) : "none") + "\" aria-label=\"Price override\"></td>" +
-          "<td class=\"num\">" + usd(r.value) + "</td><td class=\"num\">" + pct(r.w) + "</td>" +
+          "<td class=\"num\">" + compact(r.adv) + "</td><td class=\"num\">" + pctSmall(r.advPct) + "</td><td class=\"num\">" + pct(r.w) + "</td>" +
           "<td><button class=\"btn ghost small\" type=\"button\" data-del=\"" + i + "\" aria-label=\"Remove holding\">×</button></td></tr>";
       }).join("") + "</tbody>";
     Array.prototype.forEach.call(t.querySelectorAll("[data-f]"), function (el) {
       el.addEventListener("change", function () {
         var i = +el.getAttribute("data-i"), f = el.getAttribute("data-f");
-        state.holdings[i][f] = f === "t" ? el.value.trim().toUpperCase() : el.value;
+        if (f === "mv") {
+          /* A typed market value sets the share count at the current price (or your cost when there is no price). */
+          var row = derive().rows[i], px = row.price || row.cost, v = parseFloat(el.value);
+          if (!(v >= 0) || !px) { toast("Needs a price or a cost to turn a market value into shares."); renderHoldings(); return; }
+          state.holdings[i].sh = String(Math.round(v / px * 10000) / 10000);
+        } else state.holdings[i][f] = f === "t" ? el.value.trim().toUpperCase() : el.value;
         saveState(); renderAll(true);
       });
     });
@@ -260,6 +292,7 @@
   /* ============ screen tab ============ */
   function renderScreen() {
     var el = $("cands");
+    renderWStats();
     if (!DATA) { el.innerHTML = '<tbody><tr><td class="empty">No market data loaded.</td></tr></tbody>'; return; }
     var L = state.limits, d = derive(), held = {};
     d.rows.forEach(function (r) { held[r.t] = true; });
@@ -406,14 +439,14 @@
   function renderDecide() {
     renderPick();
     var c = ctxFor(), walk = $("walk");
-    if (!c) { walk.innerHTML = '<p class="empty">Add a holding on the Portfolio tab first.</p>'; $("stats").innerHTML = ""; $("chart").innerHTML = ""; $("autoflags").innerHTML = ""; return; }
+    if (!c) { walk.innerHTML = '<p class="empty">Add a holding on the Portfolio tab first.</p>'; $("stats").innerHTML = ""; $("chart").innerHTML = ""; $("autoflags").innerHTML = ""; $("whatif-panel").innerHTML = ""; $("dstats-panel").innerHTML = ""; return; }
     var mine = c.d.flags.filter(function (x) { return (x.k !== "filing") && (x.t === c.s.ticker || x.t2 === c.s.ticker || (x.k === "sector" && x.s === c.s.sector) || x.k === "vol"); });
     var hasRule = mine.some(function (x) { return x.k === "rule"; }), hasBal = mine.some(function (x) { return x.k !== "rule" && x.k !== "dd" && x.k !== "nodata"; });
     $("autoflags").innerHTML = mine.length ? '<ul class="flags" style="margin-top:12px">' + mine.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + '</ul><div class="row-actions" style="margin-top:10px">' +
       (hasRule ? '<button class="btn ghost small" type="button" id="go-thesis">Start from the thesis branch</button>' : "") + (hasBal ? '<button class="btn ghost small" type="button" id="go-balance">Start from the balance branch</button>' : "") + "</div>" : "";
     var gb = $("go-balance"); if (gb) gb.addEventListener("click", function () { path = [{ q: T.start.q, a: "A balance limit is breached", from: "start" }]; current = "balance"; renderWalk(); });
     var gt = $("go-thesis"); if (gt) gt.addEventListener("click", function () { path = [{ q: T.start.q, a: "A thesis metric broke", from: "start" }]; current = "thesis_broke"; renderWalk(); });
-    renderStatsPanel(c); renderWalk(); renderChart(c); renderRules(c); renderFilings(c);
+    renderStatsPanel(c); renderWhatIf(c); renderWalk(); renderChart(c); renderDStats(c); renderRules(c); renderFilings(c);
   }
   function renderStatsPanel(c) {
     var s = c.s, h = c.h, cls = s.pl < 0 ? "neg" : "pos";
@@ -443,6 +476,139 @@
     };
     if (HIST[t] && HIST[t].length > 1) draw(HIST[t]); else el.innerHTML = '<p class="empty">No price history for ' + esc(t) + ".</p>";
   }
+  /* ============ what-if: price scenario and add shares ============ */
+  /* Scenario math: log price ~ Normal(ln P, sigma^2 * T). The median stays at today's price (no drift, no dividends).
+     sigma is the stock's 1y annualised volatility from the bundle, T is the horizon in years. This is a description of
+     past volatility, not a forecast. */
+  var wi = { key: "", months: 12, z: 1, tgt: null, addSh: "", addPx: "", fromCash: false };
+  function wiTarget(P) { return wi.tgt == null ? P : wi.tgt; }
+  function scenarioHtml(c) {
+    var P = c.s.price, sh = c.s.shares, basis = c.s.basis, vol = c.h.vol, T = wiTarget(P), sd = vol != null ? vol * Math.sqrt(wi.months / 12) : null;
+    var line = function (label, px) {
+      var val = sh * px, gl = val - basis, cls = gl < 0 ? "neg" : gl > 0 ? "pos" : "";
+      return "<tr><td>" + label + '</td><td class="num">' + usd2(px) + '</td><td class="num">' + sgn(px / P - 1) + '</td><td class="num">' + usd(val) + '</td><td class="num ' + cls + '">' + (basis ? usd(gl) + " (" + sgn(val / basis - 1) + ")" : "n/a") + "</td></tr>";
+    };
+    var rows = "";
+    if (sd != null) rows += line("Low (−" + wi.z.toFixed(1) + "σ)", P * Math.exp(-wi.z * sd));
+    rows += line("Today", P);
+    if (sd != null) rows += line("High (+" + wi.z.toFixed(1) + "σ)", P * Math.exp(wi.z * sd));
+    rows += line("Your target", T);
+    var h = '<div class="table-scroll"><table><thead><tr><th>Case</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Position value</th><th class="num">Gain or loss vs your cost</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+    if (!sh) h += '<p class="small-note" style="margin-top:8px">You hold no shares of this name, so position values are $0. Use the add-shares box below to test a purchase.</p>';
+    if (sd == null) return h + '<p class="small-note" style="margin-top:8px">No volatility for ' + esc(c.s.ticker) + " in the loaded data, so no range or probability. The target row still works.</p>";
+    var pUp = 1 - normCdf(Math.log(T / P) / sd), above = T >= P;
+    return h + '<p style="margin-top:10px">Under this model the chance of ending <strong>' + (above ? "at or above" : "at or below") + " " + usd2(T) + "</strong> after " + wi.months + " month" + (wi.months > 1 ? "s" : "") + " is about <strong>" + pct(above ? pUp : 1 - pUp, 0) + "</strong>.</p>" +
+      '<p class="small-note" style="margin-top:6px">The band covers about ' + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with the past year's " + pct(vol, 0) + " volatility, a median at today's price, no drift and no dividends. Past volatility understates a crash. This describes a range. It does not predict a price.</p>";
+  }
+  function addHtml(c) {
+    var s = c.s, d = c.d, P = s.price, n = parseFloat(wi.addSh), px = parseFloat(wi.addPx);
+    if (!(px > 0)) px = P;
+    if (!(n > 0)) return '<p class="empty" style="padding-bottom:0">Enter a number of shares to see what adding them does.</p>';
+    var T = wiTarget(P), L = state.limits, cost = n * px, cash = +state.cash || 0;
+    var newSh = s.shares + n, newBasis = s.basis + cost, newVal = newSh * P;
+    var totalNew = d.total + n * P - (wi.fromCash ? cost : 0);
+    var wNew = totalNew ? newVal / totalNew : 0, secOld = d.sectors[s.sector] || 0, secNew = totalNew ? (secOld * d.total + n * P) / totalNew : 0;
+    var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wNew : (totalNew ? r.w * d.total / totalNew : 0), vol: r.vol }; });
+    var pvNew = portVol(items), mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; };
+    var addNow = n * (P - px), addTgt = n * (T - px), posTgt = newSh * T - newBasis;
+    var rows = [["Cost of purchase", usd(cost) + (wi.fromCash ? " from cash" : ""), ""],
+      ["Shares", (s.shares || 0) + " → " + +newSh.toFixed(4), ""],
+      ["Average cost", (s.shares ? usd2(s.cost) : "none") + " → " + usd2(newBasis / newSh), ""],
+      ["Position value at today's price", usd(s.value) + " → " + usd(newVal), ""],
+      ["Added shares, gain or loss at today's price", usd(addNow), mk(addNow)],
+      ["Added shares, gain or loss at your target " + usd2(T), usd(addTgt), mk(addTgt)],
+      ["Whole position vs your cost, at target", usd(posTgt) + (newBasis ? " (" + sgn(posTgt / newBasis) + ")" : ""), mk(posTgt)],
+      ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", wNew > L.maxStock / 100 ? "amb" : ""],
+      [s.sector + " sector weight", pct(secOld) + " → " + pct(secNew) + " of " + L.maxSector + "% max", s.sector !== "Unknown" && secNew > L.maxSector / 100 ? "amb" : ""],
+      ["Estimated portfolio volatility", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (pvNew != null ? pct(pvNew) : "n/a"), pvNew != null && pvNew > L.volBudget / 100 ? "amb" : ""],
+      ["Added shares vs one typical day's volume", c.h.adv ? pctSmall(n / c.h.adv) : "n/a (no volume data)", ""]];
+    var fl = [];
+    if (wNew > L.maxStock / 100) fl.push(["bad", s.ticker + " would be " + pct(wNew) + " of the portfolio, over your " + L.maxStock + "% per-stock limit."]);
+    if (s.sector !== "Unknown" && secNew > L.maxSector / 100) fl.push(["bad", s.sector + " would be " + pct(secNew) + ", over your " + L.maxSector + "% sector limit."]);
+    if (pvNew != null && pvNew > L.volBudget / 100) fl.push(["bad", "Estimated portfolio volatility would be " + pct(pvNew) + ", over your " + L.volBudget + "% budget."]);
+    if (wi.fromCash && cost > cash) fl.push(["warn", "This costs " + usd(cost) + " but the portfolio holds only " + usd(cash) + " in cash."]);
+    if (!fl.length) fl.push(["good", "No limit you set is tripped by this purchase."]);
+    return '<dl class="stats" style="margin-top:12px">' + rows.map(function (r) { return "<dt>" + esc(r[0]) + '</dt><dd class="' + r[2] + '">' + esc(r[1]) + "</dd>"; }).join("") + "</dl>" +
+      '<ul class="flags">' + fl.map(function (f) { return '<li class="' + f[0] + '">' + esc(f[1]) + "</li>"; }).join("") + "</ul>" +
+      '<p class="small-note" style="margin-top:8px">' + (wi.fromCash ? "Paid from cash already in the portfolio, so the total is unchanged apart from the gain or loss on the new shares." : "Paid with new money, so the portfolio total rises by the market value of the added shares.") + " Taxes, commissions and slippage are not included.</p>";
+  }
+  function updateWhatIf() {
+    var c = ctxFor(); if (!c || !$("wi-scen")) return;
+    var P = c.s.price, T = wiTarget(P);
+    $("wi-chg-out").textContent = usd2(T) + " (" + sgn(T / P - 1, 0) + " vs today)";
+    $("wi-mo-out").textContent = wi.months + (wi.months > 1 ? " months" : " month");
+    $("wi-z-out").textContent = "±" + wi.z.toFixed(1) + "σ (about " + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes)";
+    $("wi-scen").innerHTML = scenarioHtml(c); $("wi-addout").innerHTML = addHtml(c);
+  }
+  function renderWhatIf(c) {
+    var el = $("whatif-panel"), P = c.s.price;
+    if (!P) { el.innerHTML = "<h2>What if</h2><p class=\"empty\">No price or cost for " + esc(c.s.ticker || "this holding") + " yet, so there is nothing to test.</p>"; return; }
+    var key = c.h.idx + ":" + c.s.ticker;
+    if (wi.key !== key) { wi.key = key; wi.tgt = null; wi.addSh = ""; wi.addPx = ""; }
+    var T = wiTarget(P);
+    el.innerHTML = "<h2>What if</h2><p class=\"small-note\" style=\"margin:6px 0 12px\">Drag the sliders to test a target price and a time horizon, or add shares at a price you pick. Nothing here is saved or logged.</p>" +
+      '<div class="grid"><div class="col-in"><h3>Price scenario</h3>' +
+      '<div class="slider-row"><label for="wi-chg">Target price <output id="wi-chg-out"></output></label><input id="wi-chg" type="range" min="-60" max="150" step="1" value="' + Math.round((T / P - 1) * 100) + '"></div>' +
+      '<div class="fields" style="margin:8px 0 10px"><div class="field"><label for="wi-tgt">Or type a target price ($)</label><input id="wi-tgt" type="number" min="0" step="0.01" value="' + T.toFixed(2) + '"></div></div>' +
+      '<div class="slider-row"><label for="wi-mo">Horizon <output id="wi-mo-out"></output></label><input id="wi-mo" type="range" min="1" max="36" step="1" value="' + wi.months + '"></div>' +
+      '<div class="slider-row"><label for="wi-z">Band width <output id="wi-z-out"></output></label><input id="wi-z" type="range" min="0.5" max="2.5" step="0.5" value="' + wi.z + '"></div>' +
+      '<div id="wi-scen" style="margin-top:12px"></div></div>' +
+      '<div class="col-in"><h3>Add shares</h3>' +
+      '<div class="fields" style="margin-top:8px"><div class="field"><label for="wi-add">Shares to add</label><input id="wi-add" type="number" min="0" step="any" value="' + esc(wi.addSh) + '"></div>' +
+      '<div class="field"><label for="wi-px">At price ($)</label><input id="wi-px" type="number" min="0" step="0.01" value="' + esc(wi.addPx) + '" placeholder="' + P.toFixed(2) + ' (today)"></div></div>' +
+      '<label class="check"><input id="wi-cash" type="checkbox"' + (wi.fromCash ? " checked" : "") + '> Pay from cash in this portfolio</label>' +
+      '<div id="wi-addout"></div></div></div>';
+    var on = function (id, ev, fn) { $(id).addEventListener(ev, function () { fn($(id)); updateWhatIf(); }); };
+    on("wi-chg", "input", function (e) { wi.tgt = P * (1 + +e.value / 100); $("wi-tgt").value = wi.tgt.toFixed(2); });
+    on("wi-tgt", "input", function (e) { var v = parseFloat(e.value); wi.tgt = v > 0 ? v : null; $("wi-chg").value = Math.round((wiTarget(P) / P - 1) * 100); });
+    on("wi-mo", "input", function (e) { wi.months = +e.value; });
+    on("wi-z", "input", function (e) { wi.z = +e.value; });
+    on("wi-add", "input", function (e) { wi.addSh = e.value; });
+    on("wi-px", "input", function (e) { wi.addPx = e.value; });
+    on("wi-cash", "change", function (e) { wi.fromCash = e.checked; });
+    updateWhatIf();
+  }
+
+  /* ============ descriptive stats ============ */
+  function renderDStats(c) {
+    var el = $("dstats-panel"), t = c.s.ticker, hist = HIST[t];
+    var html = "<h2>Descriptive stats, last year</h2>";
+    if (!hist || hist.length < 3) { el.innerHTML = html + '<p class="empty">No price history for ' + esc(t || "this holding") + ".</p>"; return; }
+    var rows = hist.slice(-252), closes = rows.map(function (r) { return r[1]; }), rets = [], vols = [], i;
+    for (i = 1; i < rows.length; i++) if (rows[i - 1][2] > 0 && rows[i][2] > 0) rets.push(rows[i][2] / rows[i - 1][2] - 1);
+    rows.forEach(function (r) { if (r.length > 3 && r[3] != null) vols.push(r[3]); });
+    var last = closes[closes.length - 1], dc = describe(closes), rank = closes.filter(function (x) { return x <= last; }).length / closes.length, pos = dc.max > dc.min ? (last - dc.min) / (dc.max - dc.min) : null;
+    html += statsTable([{ label: "Close price ($)", d: dc, f: usd2 }, { label: "Daily return", d: describe(rets), f: function (v) { return sgn(v, 2); } }, { label: "Daily volume (shares)", d: vols.length ? describe(vols) : null, f: compact }],
+      "Last " + rows.length + " trading days, to " + rows[rows.length - 1][0] + ". Returns use adjusted closes.");
+    html += '<p style="margin-top:10px">Today\'s close of ' + usd2(last) + " is higher than " + pct(rank, 0) + " of the year's closes" + (pos != null ? " and sits " + pct(pos, 0) + " of the way from the low to the high" : "") + ".</p>";
+    el.innerHTML = html;
+  }
+  function renderPStats() {
+    var el = $("pstats"), d = derive(), rows = d.rows.filter(function (r) { return r.t; });
+    var html = "<h2>Descriptive stats across your positions</h2>";
+    if (rows.length < 2) { el.innerHTML = html + '<p class="empty">Add at least two positions to see how they spread.</p>'; return; }
+    var lab = rows.map(function (r) { return r.t; }), col = function (fn) { return rows.map(fn); };
+    el.innerHTML = html + statsTable([
+      { label: "Market value ($)", d: describe(col(function (r) { return r.value; }), lab), f: usd },
+      { label: "Weight in portfolio", d: describe(col(function (r) { return r.w; }), lab), f: function (v) { return pct(v); } },
+      { label: "Gain or loss vs cost", d: describe(col(function (r) { return r.cost > 0 && r.price ? r.price / r.cost - 1 : null; }), lab), f: function (v) { return sgn(v, 1); } },
+      { label: "1y volatility", d: describe(col(function (r) { return r.vol; }), lab), f: function (v) { return pct(v, 0); } },
+      { label: "1y max drawdown", d: describe(col(function (r) { return r.maxdd; }), lab), f: function (v) { return pct(v, 0); } },
+      { label: "Position % of daily volume", d: describe(col(function (r) { return r.advPct; }), lab), f: pctSmall }],
+      rows.length + " positions; each measure skips positions with no data for it, so n can be lower. Weights are of the whole portfolio including cash.");
+  }
+  function renderWStats() {
+    var el = $("wstats"), html = "<h2>Descriptive stats across your watchlist</h2>";
+    if (!DATA) { el.innerHTML = html + '<p class="empty">No market data loaded.</p>'; return; }
+    var names = Object.keys(DATA.tickers), col = function (fn) { return names.map(function (t) { return fn(DATA.tickers[t]); }); };
+    el.innerHTML = html + statsTable([
+      { label: "1y return", d: describe(col(function (c) { return c.ret1y; }), names), f: function (v) { return sgn(v, 0); } },
+      { label: "1y volatility", d: describe(col(function (c) { return c.vol; }), names), f: function (v) { return pct(v, 0); } },
+      { label: "1y max drawdown", d: describe(col(function (c) { return c.maxdd; }), names), f: function (v) { return pct(v, 0); } },
+      { label: "Average daily dollar volume", d: describe(col(function (c) { return c.adv && c.close ? c.adv * c.close : null; }), names), f: function (v) { return "$" + compact(v); } }],
+      "All " + names.length + " tickers in the loaded bundle, held or not. Use it to see where a candidate sits against the pack.");
+  }
+
   function renderRules(c) {
     var el = $("rules-panel"), h = c.h, co = companyFor(h.t), ev = evalRules(h.rules, co);
     var html = "<h2>Thesis kill rules</h2><p class=\"small-note\" style=\"margin:6px 0 12px\">Write the metric and the level where you would change your mind, before the price tempts you. A rule trips when it has held for the number of quarters you pick.</p>";
@@ -578,14 +744,20 @@
 
   /* ============ wiring ============ */
   function renderAll(skipHoldings) {
-    renderBalance();
+    renderBalance(); renderPStats();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
   }
   function renderHoldingsValues() {
     var d = derive(), rows = $("holdings").querySelectorAll("tbody tr");
-    Array.prototype.forEach.call(rows, function (tr, i) { var r = d.rows[i]; if (!r) return; var tds = tr.querySelectorAll("td"); tds[6].textContent = usd(r.value); tds[7].textContent = pct(r.w); });
+    Array.prototype.forEach.call(rows, function (tr, i) {
+      var r = d.rows[i]; if (!r) return;
+      var tds = tr.querySelectorAll("td"), shIn = tr.querySelector('[data-f="sh"]'), mvIn = tr.querySelector('[data-f="mv"]');
+      if (shIn && document.activeElement !== shIn) shIn.value = state.holdings[i].sh;
+      if (mvIn && document.activeElement !== mvIn) mvIn.value = r.value ? r.value.toFixed(2) : "";
+      tds[7].textContent = compact(r.adv); tds[8].textContent = pctSmall(r.advPct); tds[9].textContent = pct(r.w);
+    });
   }
   function bindLimits() {
     ["maxStock", "maxSector", "maxCorr", "volBudget", "ddBudget"].forEach(function (k) {
@@ -623,7 +795,7 @@
   loadState();
   bindLimits();
   Promise.all([loadData(), loadFilings()]).then(function () {
-    renderBadge(); renderTickerList(); renderHoldings(); renderBalance();
+    renderBadge(); renderTickerList(); renderHoldings(); renderBalance(); renderPStats();
     showTab(location.hash.slice(1));
   });
 })();
