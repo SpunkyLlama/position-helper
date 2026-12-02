@@ -1,0 +1,8 @@
+ticker,shares,cost,acquired,account,price_override
+AAPL,100,80,2025-01-02,taxable,100
+MSFT,100,80,2025-01-02,taxable,100
+GOOGL,100,80,2025-01-02,taxable,100
+AMZN,100,80,2025-01-02,taxable,100
+NVDA,100,80,2025-01-02,taxable,100
+META,100,80,2025-01-02,taxable,100
+TSLA,100,80,2025-01-02,taxable,100
