@@ -481,7 +481,7 @@
   /* Scenario math: log price ~ Normal(ln P, sigma^2 * T). The median stays at today's price (no drift, no dividends).
      sigma is the stock's 1y annualised volatility from the bundle, T is the horizon in years. This is a description of
      past volatility, not a forecast. */
-  var wi = { key: "", months: 12, z: 1, vm: 100, dr: 0, tgt: null, addSh: "", addPx: "", fromCash: false };
+  var wi = { key: "", months: 12, z: 1, vm: 100, dr: 0, ladder: [{ side: "buy", px: "", sh: "" }], tgt: null, addSh: "", addPx: "", fromCash: false };
   function wiTarget(P) { return wi.tgt == null ? P : wi.tgt; }
   /* Model for one horizon of t years: sd = volatility x volatility slider x sqrt(t); the median drifts at the assumed
      annual return (0 by default). Both sliders are the user's assumptions, not estimates. */
@@ -530,6 +530,81 @@
     return h + '<p style="margin-top:10px">Under this model the chance of ending <strong>' + (above ? "at or above" : "at or below") + " " + usd2(T) + "</strong> after " + wi.months + " month" + (wi.months > 1 ? "s" : "") + " is about <strong>" + pct(above ? pUp : 1 - pUp, 0) + "</strong>.</p>" +
       '<p class="small-note" style="margin-top:6px">The band covers about ' + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with the past year's " + pct(vol, 0) + " volatility" + (wi.vm !== 100 ? " × " + wi.vm + "%" : "") + ", a median " + (wi.dr ? "moving at the " + sgn(wi.dr / 100, 0) + " a year you assumed" : "at today's price, no drift") + " and no dividends. Past volatility understates a crash. This describes a range. It does not predict a price.</p>";
   }
+  /* Chance the price touches a level at any time within t years (reflection principle, continuous monitoring, same
+     lognormal model and assumed drift as the fan). Daily closes can only touch less often, so this is an upper estimate. */
+  function wiTouch(P, L, vol, t) {
+    var sd = vol * (wi.vm / 100), m = wiMu(), b = Math.log(L / P), r = sd * Math.sqrt(t), v;
+    if (!(L > 0) || !(r > 0)) return null;
+    if (b === 0) return 1;
+    v = b < 0 ? normCdf((b - m * t) / r) + Math.exp(2 * m * b / (sd * sd)) * normCdf((b + m * t) / r)
+              : 1 - normCdf((b - m * t) / r) + Math.exp(2 * m * b / (sd * sd)) * normCdf((-b - m * t) / r);
+    return Math.min(1, Math.max(0, v));
+  }
+  /* Ladder: rows are applied top to bottom as if every one fills. A buy adds shares at its price. A sell removes shares
+     at the average cost then held, so the average cost does not change and gain = shares x (price - average cost). */
+  function ladderCalc(c) {
+    var s = c.s, P = s.price, sh = s.shares || 0, basis = s.basis || 0, out = { rows: [], bought: 0, buyCost: 0, sold: 0, proceeds: 0, realized: 0, clamped: false }, i;
+    for (i = 0; i < wi.ladder.length; i++) {
+      var r = wi.ladder[i], px = parseFloat(r.px), n = parseFloat(r.sh), row = { i: i, side: r.side, ok: px > 0 && n > 0 };
+      if (row.ok) {
+        if (r.side === "sell") {
+          if (n > sh) { n = sh; out.clamped = true; }
+          var avg = sh > 0 ? basis / sh : 0;
+          row.n = n; row.flow = n * px; out.realized += n * (px - avg); basis -= n * avg; sh -= n; out.sold += n; out.proceeds += n * px;
+        } else { row.n = n; row.flow = -n * px; basis += n * px; sh += n; out.bought += n; out.buyCost += n * px; }
+        row.px = px; row.shAfter = sh; row.avgAfter = sh > 0 ? basis / sh : null;
+      }
+      out.rows.push(row);
+    }
+    out.sh = sh; out.basis = basis; return out;
+  }
+  function ladderOutHtml(c) {
+    var s = c.s, d = c.d, P = s.price, vol = c.h.vol, L = state.limits, cash = +state.cash || 0, k = ladderCalc(c), any = k.rows.some(function (r) { return r.ok; });
+    if (!any) return '<p class="empty" style="padding-bottom:0">Enter a price and a number of shares on at least one level to see the result.</p>';
+    var mo = wi.months, t = mo / 12;
+    var body = k.rows.map(function (r) {
+      if (!r.ok) return "<tr><td>" + (r.i + 1) + '</td><td colspan="8" class="sub">incomplete: needs a price and shares</td></tr>';
+      var touch = vol != null ? wiTouch(P, r.px, vol, t) : null;
+      return "<tr><td>" + (r.i + 1) + "</td><td>" + (r.side === "sell" ? "Sell" : "Buy") + '</td><td class="num">' + usd2(r.px) + '</td><td class="num">' + sgn(r.px / P - 1) + '</td><td class="num">' + +r.n.toFixed(4) + '</td><td class="num ' + (r.flow < 0 ? "neg" : "pos") + '">' + (r.flow < 0 ? "−" : "+") + usd(Math.abs(r.flow)) + '</td><td class="num">' + +r.shAfter.toFixed(4) + '</td><td class="num">' + (r.avgAfter != null ? usd2(r.avgAfter) : "none") + '</td><td class="num">' + (touch != null ? pct(touch, 0) : "n/a") + "</td></tr>";
+    }).join("");
+    var table = '<div class="table-scroll"><table id="wi-lad-table"><thead><tr><th>#</th><th>Side</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Shares</th><th class="num">Cash in (+) or out (−)</th><th class="num">Shares after</th><th class="num">Avg cost after</th><th class="num">Chance price touches it within ' + mo + " mo</th></tr></thead><tbody>" + body + "</tbody></table></div>";
+    var T = wiTarget(P), newSh = k.sh, newVal = newSh * P;
+    var totalNew = d.total + k.bought * P - (wi.fromCash ? k.buyCost : 0) - k.sold * P + k.proceeds;
+    var wNew = totalNew ? newVal / totalNew : 0, secOld = d.sectors[s.sector] || 0, secNew = totalNew ? (secOld * d.total + (k.bought - k.sold) * P) / totalNew : 0;
+    var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wNew : (totalNew ? r.w * d.total / totalNew : 0), vol: r.vol }; });
+    var pvNew = portVol(items), mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; };
+    var unrealNow = newVal - k.basis, unrealTgt = newSh * T - k.basis, advAll = c.h.adv ? (k.bought + k.sold) / c.h.adv : null;
+    var rows = [["Shares bought / sold", +k.bought.toFixed(4) + " / " + +k.sold.toFixed(4), ""],
+      ["Spent on buys / received from sells", usd(k.buyCost) + " / " + usd(k.proceeds), ""],
+      ["Shares held", (s.shares || 0) + " → " + +newSh.toFixed(4), ""],
+      ["Average cost", (s.shares ? usd2(s.cost) : "none") + " → " + (newSh > 0 ? usd2(k.basis / newSh) : "none"), ""],
+      ["Gain realised by the sells (vs average cost, before tax)", k.sold ? usd(k.realized) : "none", mk(k.realized)],
+      ["Position value at today's price", usd(s.value) + " → " + usd(newVal), ""],
+      ["Remaining position vs cost, at today's price", k.basis ? usd(unrealNow) + " (" + sgn(unrealNow / k.basis) + ")" : "n/a", mk(unrealNow)],
+      ["Remaining position vs cost, at your target " + usd2(T), k.basis ? usd(unrealTgt) + " (" + sgn(unrealTgt / k.basis) + ")" : "n/a", mk(unrealTgt)],
+      ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", wNew > L.maxStock / 100 ? "amb" : ""],
+      [s.sector + " sector weight", pct(secOld) + " → " + pct(secNew) + " of " + L.maxSector + "% max", s.sector !== "Unknown" && secNew > L.maxSector / 100 ? "amb" : ""],
+      ["Estimated portfolio volatility", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (pvNew != null ? pct(pvNew) : "n/a"), pvNew != null && pvNew > L.volBudget / 100 ? "amb" : ""],
+      ["All levels vs one typical day's volume", advAll != null ? pctSmall(advAll) : "n/a (no volume data)", ""]];
+    var fl = [];
+    if (k.clamped) fl.push(["warn", "A sell is for more shares than you would hold at that point, so it was cut to what is left."]);
+    if (wNew > L.maxStock / 100) fl.push(["bad", s.ticker + " would be " + pct(wNew) + " of the portfolio, over your " + L.maxStock + "% per-stock limit."]);
+    if (s.sector !== "Unknown" && secNew > L.maxSector / 100) fl.push(["bad", s.sector + " would be " + pct(secNew) + ", over your " + L.maxSector + "% sector limit."]);
+    if (pvNew != null && pvNew > L.volBudget / 100) fl.push(["bad", "Estimated portfolio volatility would be " + pct(pvNew) + ", over your " + L.volBudget + "% budget."]);
+    if (wi.fromCash && k.buyCost > cash + k.proceeds) fl.push(["warn", "The buys cost " + usd(k.buyCost) + " but cash plus sale proceeds is only " + usd(cash + k.proceeds) + "."]);
+    if (!fl.length) fl.push(["good", "No limit you set is tripped if every level fills."]);
+    return table + '<dl class="stats" style="margin-top:12px">' + rows.map(function (r) { return "<dt>" + esc(r[0]) + '</dt><dd class="' + r[2] + '">' + esc(r[1]) + "</dd>"; }).join("") + "</dl>" +
+      '<ul class="flags">' + fl.map(function (f) { return '<li class="' + f[0] + '">' + esc(f[1]) + "</li>"; }).join("") + "</ul>" +
+      '<p class="small-note" style="margin-top:8px">Assumes every level fills, in the order listed. Buys are paid with new money unless you tick "Pay from cash"; sale proceeds stay in the portfolio as cash. The touch chance uses the Price outlook sliders and the horizon slider above, assumes continuous trading and is an upper estimate for daily closes; it says nothing about whether an order would fill at that size. Taxes, commissions and slippage are not included.</p>';
+  }
+  function ladderInputsHtml() {
+    return wi.ladder.map(function (r, i) {
+      return '<div class="fields lad-row" data-i="' + i + '"><div class="field"><label>Level ' + (i + 1) + '</label><select class="lad-side"><option value="buy"' + (r.side === "buy" ? " selected" : "") + '>Buy</option><option value="sell"' + (r.side === "sell" ? " selected" : "") + '>Sell</option></select></div>' +
+        '<div class="field"><label>Price ($)</label><input class="lad-px" type="number" min="0" step="0.01" value="' + esc(r.px) + '"></div>' +
+        '<div class="field"><label>Shares</label><input class="lad-sh" type="number" min="0" step="any" value="' + esc(r.sh) + '"></div>' +
+        '<div class="field"><label>&nbsp;</label><button class="btn ghost small lad-del" type="button"' + (wi.ladder.length < 2 ? " disabled" : "") + '>Remove</button></div></div>';
+    }).join("");
+  }
   function addHtml(c) {
     var s = c.s, d = c.d, P = s.price, n = parseFloat(wi.addSh), px = parseFloat(wi.addPx);
     if (!(px > 0)) px = P;
@@ -568,13 +643,13 @@
     $("wi-chg-out").textContent = usd2(T) + " (" + sgn(T / P - 1, 0) + " vs today)";
     $("wi-mo-out").textContent = wi.months + (wi.months > 1 ? " months" : " month");
     $("wi-z-out").textContent = "±" + wi.z.toFixed(1) + "σ (about " + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes)";
-    $("wi-vm-out").textContent = wi.vm + "% of the past year's"; $("wi-dr-out").textContent = (wi.dr > 0 ? "+" : "") + wi.dr + "% a year" + (wi.dr ? "" : " (none)"); $("wi-fan").innerHTML = fanHtml(c); $("wi-scen").innerHTML = scenarioHtml(c); $("wi-addout").innerHTML = addHtml(c);
+    $("wi-vm-out").textContent = wi.vm + "% of the past year's"; $("wi-dr-out").textContent = (wi.dr > 0 ? "+" : "") + wi.dr + "% a year" + (wi.dr ? "" : " (none)"); $("wi-fan").innerHTML = fanHtml(c); $("wi-lad-out").innerHTML = ladderOutHtml(c); $("wi-scen").innerHTML = scenarioHtml(c); $("wi-addout").innerHTML = addHtml(c);
   }
   function renderWhatIf(c) {
     var el = $("whatif-panel"), P = c.s.price;
     if (!P) { el.innerHTML = "<h2>What if</h2><p class=\"empty\">No price or cost for " + esc(c.s.ticker || "this holding") + " yet, so there is nothing to test.</p>"; return; }
     var key = c.h.idx + ":" + c.s.ticker;
-    if (wi.key !== key) { wi.key = key; wi.tgt = null; wi.addSh = ""; wi.addPx = ""; }
+    if (wi.key !== key) { wi.key = key; wi.ladder = [{ side: "buy", px: "", sh: "" }]; wi.tgt = null; wi.addSh = ""; wi.addPx = ""; }
     var T = wiTarget(P);
     el.innerHTML = "<h2>What if</h2><p class=\"small-note\" style=\"margin:6px 0 12px\">Drag the sliders to test a target price and a time horizon, or add shares at a price you pick. Nothing here is saved or logged.</p>" +
       '<h3>Price outlook</h3><div class="grid"><div class="col-in">' +
@@ -591,7 +666,10 @@
       '<div class="fields" style="margin-top:8px"><div class="field"><label for="wi-add">Shares to add</label><input id="wi-add" type="number" min="0" step="any" value="' + esc(wi.addSh) + '"></div>' +
       '<div class="field"><label for="wi-px">At price ($)</label><input id="wi-px" type="number" min="0" step="0.01" value="' + esc(wi.addPx) + '" placeholder="' + P.toFixed(2) + ' (today)"></div></div>' +
       '<label class="check"><input id="wi-cash" type="checkbox"' + (wi.fromCash ? " checked" : "") + '> Pay from cash in this portfolio</label>' +
-      '<div id="wi-addout"></div></div></div>';
+      '<div id="wi-addout"></div></div></div>' +
+      '<h3 style="margin-top:20px">Buy / sell ladder</h3><p class="small-note" style="margin:4px 0 8px">List the prices you would trade at and how many shares at each. Nothing is placed or saved.</p>' +
+      '<div id="wi-lad-in">' + ladderInputsHtml() + '</div><button class="btn ghost small" id="wi-lad-add" type="button">Add a level</button>' +
+      '<div id="wi-lad-out" style="margin-top:12px"></div>';
     var on = function (id, ev, fn) { $(id).addEventListener(ev, function () { fn($(id)); updateWhatIf(); }); };
     on("wi-chg", "input", function (e) { wi.tgt = P * (1 + +e.value / 100); $("wi-tgt").value = wi.tgt.toFixed(2); });
     on("wi-tgt", "input", function (e) { var v = parseFloat(e.value); wi.tgt = v > 0 ? v : null; $("wi-chg").value = Math.round((wiTarget(P) / P - 1) * 100); });
@@ -602,6 +680,12 @@
     on("wi-add", "input", function (e) { wi.addSh = e.value; });
     on("wi-px", "input", function (e) { wi.addPx = e.value; });
     on("wi-cash", "change", function (e) { wi.fromCash = e.checked; });
+    var ladIn = $("wi-lad-in"), rebuild = function () { ladIn.innerHTML = ladderInputsHtml(); updateWhatIf(); };
+    var rowOf = function (e) { return wi.ladder[+e.target.closest(".lad-row").getAttribute("data-i")]; };
+    ladIn.addEventListener("input", function (e) { var r = rowOf(e); if (e.target.classList.contains("lad-px")) r.px = e.target.value; else if (e.target.classList.contains("lad-sh")) r.sh = e.target.value; updateWhatIf(); });
+    ladIn.addEventListener("change", function (e) { if (e.target.classList.contains("lad-side")) { rowOf(e).side = e.target.value; updateWhatIf(); } });
+    ladIn.addEventListener("click", function (e) { if (e.target.classList.contains("lad-del") && wi.ladder.length > 1) { wi.ladder.splice(+e.target.closest(".lad-row").getAttribute("data-i"), 1); rebuild(); } });
+    $("wi-lad-add").addEventListener("click", function () { if (wi.ladder.length < 8) { wi.ladder.push({ side: "buy", px: "", sh: "" }); rebuild(); } });
     updateWhatIf();
   }
 
