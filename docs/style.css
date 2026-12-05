@@ -121,3 +121,6 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 .watch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; margin-top: 12px; }
 .watch-grid .check { margin-top: 0; align-items: flex-start; }
 .watch-grid .sub { color: var(--muted); font-size: 12px; }
+
+.chart .fan { fill: var(--accent); fill-opacity: .16; stroke: none; } .chart .mid { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+#wi-fan-table .sub { display: block; color: var(--muted); font-size: 11px; }
