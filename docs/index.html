@@ -91,6 +91,12 @@
 
   <!-- SCREEN -->
   <section id="p-screen" class="tabpanel" role="tabpanel" aria-labelledby="t-screen" hidden>
+    <details class="panel" id="watch-toggle">
+      <summary id="watch-sum">Choose watchlist tickers</summary>
+      <p class="small-note" style="margin-top:8px">Untick a ticker and it drops out of the candidates table and the watchlist stats. It stays in your market-data bundle and the fetch scripts still download it. To change what is downloaded, edit <code>watchlist.local.csv</code>. Held positions are not affected. Saved in this browser.</p>
+      <div class="row-actions tight" style="margin-top:10px"><button class="btn ghost small" id="watch-all" type="button">Select all</button><button class="btn ghost small" id="watch-none" type="button">Clear all</button></div>
+      <div id="watch-list" class="watch-grid"></div>
+    </details>
     <div class="panel" id="wstats"></div>
     <div class="panel">
       <h2>Candidates from your watchlist</h2>

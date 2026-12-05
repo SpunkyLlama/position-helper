@@ -5,6 +5,7 @@ A static web app (GitHub Pages) plus a local Python script that fetches prices.
 - **Decide**: a decision tree for a stock you own, with the arithmetic for your position.
 - **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it.
 - **Screen**: ranks stocks in your watchlist that you don't own by how much they help those limits.
+- **Choose watchlist tickers** (Screen tab): a checklist of every ticker in the loaded bundle. Untick one and it drops out of the candidates table and the watchlist stats. It is saved in your browser. It does not change what the fetch scripts download: for that, edit `watchlist.local.csv`.
 - **What if** (in the Decide tab): sliders for a target price, a horizon and a volatility band, and an add-shares box, so you can see what a price or a purchase does to value, cost basis, weight, limits and estimated volatility.
 - **Descriptive stats**: min, max, median, mean and sample standard deviation for one stock's last year of prices, returns and volume (Decide), across your positions (Portfolio) and across the whole watchlist (Screen).
 
