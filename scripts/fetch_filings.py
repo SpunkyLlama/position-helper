@@ -333,6 +333,12 @@ def main():
             companies[t] = c
             print("%-8s %s: %d quarters, %d flags" % (t, c["name"], len(c["quarters"]), len(c["flags"])), flush=True)
         except urllib.error.HTTPError as e:
+            if e.code == 404 and not facts_dir:
+                # The ticker is in the SEC's list but the SEC holds no XBRL company facts for it: a fund or trust
+                # (SPY, GLD-style products), or a wrong cik in watchlist.local.csv. Not a failure of the run.
+                skipped[t] = "no XBRL financial data from the SEC (fund, trust, or wrong cik)"
+                print("%-8s skipped: %s" % (t, skipped[t]), flush=True)
+                continue
             skipped[t] = "HTTP %s" % e.code
             print("%-8s FAILED: HTTP %s" % (t, e.code), flush=True)
         except Exception as e:  # one bad company must not sink the run

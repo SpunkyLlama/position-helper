@@ -65,3 +65,11 @@ node tests/watchlist.test.cjs
 Same setup and demo bundle. It checks that every bundle ticker gets a checkbox (all ticked by default), that unticking a ticker removes it from the candidates and the watchlist stats while the other candidates keep their order, that the stats are recomputed against `docs/data/demo.json` (n, and the max falling to the runner-up when the most volatile ticker is switched off), that held positions are unaffected, that the choice survives a reload, and that Clear all and Select all behave. The dark-mode check also opens the checklist, so its text is contrast-checked.
 
 Not covered: that the fetch scripts download only the ticked tickers. They don't. The list changes what the app shows, not what is downloaded.
+
+## Filings skip-reporting test
+
+```
+python tests/fetch_filings_skips.test.py
+```
+
+Standard library only, no network (the SEC calls are faked). It checks that a 404 from the SEC's company-facts endpoint, which is what funds and trusts such as SPY return, is reported as a skip with a reason, that any other HTTP error is still reported as FAILED, and that good companies are still written. It tests the reporting only. It does not check real SEC responses.
