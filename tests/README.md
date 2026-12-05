@@ -55,3 +55,13 @@ Same setup and the same demo bundle. It checks, with expected values worked out 
 - descriptive stats for one stock and across the watchlist.
 
 Not covered: layout beyond the dark-mode and 390px overflow checks, and anything that needs a real bundle (real volume, real volatility). The yfinance volume parse was tested only against a fake `(ticker, field)` frame, like the rest of the live fetch.
+
+## Watchlist checklist tests
+
+```
+node tests/watchlist.test.cjs
+```
+
+Same setup and demo bundle. It checks that every bundle ticker gets a checkbox (all ticked by default), that unticking a ticker removes it from the candidates and the watchlist stats while the other candidates keep their order, that the stats are recomputed against `docs/data/demo.json` (n, and the max falling to the runner-up when the most volatile ticker is switched off), that held positions are unaffected, that the choice survives a reload, and that Clear all and Select all behave. The dark-mode check also opens the checklist, so its text is contrast-checked.
+
+Not covered: that the fetch scripts download only the ticked tickers. They don't. The list changes what the app shows, not what is downloaded.

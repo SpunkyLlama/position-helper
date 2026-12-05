@@ -70,6 +70,7 @@ async function auditAllTabs(page) {
   for (const [id, wait] of [["t-portfolio", null], ["t-decide", null], ["t-screen", "#cands tbody tr"], ["t-journal", null]]) {
     await page.click("#" + id);
     if (wait) await page.waitForSelector(wait);
+    if (id === "t-screen") await page.evaluate(() => { document.getElementById("watch-toggle").open = true; });  // audit the checklist too
     if (id === "t-decide") { await page.selectOption("#pick", { index: 1 }); await page.click("#add-rule").catch(() => {}); }
     out[id] = await page.evaluate(audit);
   }

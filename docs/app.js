@@ -6,7 +6,7 @@
 
   /* ============ state ============ */
   var DEFAULT_LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 };
-  var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "" };
+  var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [] };
   var DATA = null, CORR = null, CIDX = {}, HIST = {}, FIL = null;
   var memStore = {};
 
@@ -15,7 +15,7 @@
   function loadState() {
     try {
       var s = JSON.parse(lsGet(KEY) || "null");
-      if (s && Array.isArray(s.holdings)) { state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; }
+      if (s && Array.isArray(s.holdings)) { state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; }
     } catch (e) { /* ignore corrupt state */ }
   }
   function saveState() { lsSet(KEY, JSON.stringify(state)); }
@@ -292,7 +292,7 @@
   /* ============ screen tab ============ */
   function renderScreen() {
     var el = $("cands");
-    renderWStats();
+    renderWatchPicker(false); renderWStats();
     if (!DATA) { el.innerHTML = '<tbody><tr><td class="empty">No market data loaded.</td></tr></tbody>'; return; }
     var L = state.limits, d = derive(), held = {};
     d.rows.forEach(function (r) { held[r.t] = true; });
@@ -301,13 +301,14 @@
     var sf = $("sectorf"), cur = sf.value;
     sf.innerHTML = '<option value="">All sectors</option>' + Object.keys(sectors).sort().map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + "</option>"; }).join("");
     sf.value = cur;
+    var hid = hiddenSet();
     var a = clamp((+L.addPct || 5) / 100, 0.001, 1), q = $("textf").value.trim().toLowerCase(), invested = d.rows.filter(function (r) { return r.w > 0 && r.hasData; });
     var base = d.rows.map(function (r) { return { t: r.t, w: r.w, vol: r.vol }; });
     var pv0 = d.pv;
     var out = [];
     Object.keys(DATA.tickers).forEach(function (t) {
       var c = DATA.tickers[t];
-      if (held[t]) return;
+      if (held[t] || hid[t]) return;
       if (sf.value && c.sector !== sf.value) return;
       if (q && t.toLowerCase().indexOf(q) < 0 && (c.name || "").toLowerCase().indexOf(q) < 0) return;
       var secW = d.sectors[c.sector] || 0, room = clamp((L.maxSector / 100 - secW) / (L.maxSector / 100), 0, 1);
@@ -330,7 +331,7 @@
       out.push({ t: t, c: c, room: room, avgC: avgC, pvNew: pvNew, score: score, notes: notes.filter(Boolean) });
     });
     out.sort(function (x, y) { return y.score - x.score; });
-    if (!out.length) { el.innerHTML = '<tbody><tr><td class="empty">No candidates match.</td></tr></tbody>'; return; }
+    if (!out.length) { el.innerHTML = '<tbody><tr><td class="empty">' + (Object.keys(hid).length ? "No candidates match. Some tickers are switched off under \"Choose watchlist tickers\"." : "No candidates match.") + "</td></tr></tbody>"; return; }
     el.innerHTML = "<thead><tr><th>Ticker</th><th>Sector</th><th class=\"num\">Sector room</th><th class=\"num\">Corr to holdings</th><th class=\"num\">1y vol</th><th class=\"num\">1y max drawdown</th><th class=\"num\">Portfolio vol if added</th><th class=\"num\">Score</th><th>Flags</th></tr></thead><tbody>" +
       out.slice(0, 60).map(function (r) {
         return "<tr><td><strong>" + esc(r.t) + "</strong><div class=\"sub\" style=\"font-size:12px;color:var(--muted)\">" + esc(r.c.name) + "</div></td><td>" + esc(r.c.sector) + "</td><td class=\"num\">" + pct(r.room, 0) + "</td><td class=\"num\">" + (r.avgC == null ? "n/a" : r.avgC.toFixed(2)) + "</td><td class=\"num\">" + (r.c.vol != null ? pct(r.c.vol, 0) : "n/a") + "</td><td class=\"num\">" + (r.c.maxdd != null ? pct(r.c.maxdd, 0) : "n/a") + "</td><td class=\"num\">" + (r.pvNew != null ? pct(r.pvNew) : "n/a") + "</td><td class=\"num\"><strong>" + (r.score * 100).toFixed(0) + "</strong></td><td class=\"sub\">" + esc(r.notes.join("; ")) + "</td></tr>";
@@ -597,16 +598,41 @@
       { label: "Position % of daily volume", d: describe(col(function (r) { return r.advPct; }), lab), f: pctSmall }],
       rows.length + " positions; each measure skips positions with no data for it, so n can be lower. Weights are of the whole portfolio including cash.");
   }
+  /* Watchlist on/off switches. Switched-off tickers stay in the bundle but drop out of the candidates table and the watchlist stats. */
+  function hiddenSet() { var m = {}; (state.hidden || []).forEach(function (t) { m[t] = true; }); return m; }
+  var pickerSig = "";
+  function renderWatchPicker(force) {
+    var el = $("watch-list"), sum = $("watch-sum");
+    if (!DATA) { el.innerHTML = ""; sum.textContent = "Choose watchlist tickers"; pickerSig = ""; return; }
+    var names = Object.keys(DATA.tickers).sort(function (a, b) { var sa = DATA.tickers[a].sector, sb = DATA.tickers[b].sector; return sa < sb ? -1 : sa > sb ? 1 : a < b ? -1 : 1; });
+    var hid = hiddenSet(), on = names.filter(function (t) { return !hid[t]; }).length, sig = names.join(",");
+    sum.textContent = "Choose watchlist tickers (" + on + " of " + names.length + " on)";
+    if (!force && sig === pickerSig) return;   /* keep the checkboxes (and keyboard focus) while the list is unchanged */
+    pickerSig = sig;
+    el.innerHTML = names.map(function (t) {
+      var c = DATA.tickers[t];
+      return '<label class="check"><input type="checkbox" data-wt="' + esc(t) + '"' + (hid[t] ? "" : " checked") + '><span><strong>' + esc(t) + '</strong> <span class="sub">' + esc((c.name ? c.name + " \u00b7 " : "") + c.sector) + "</span></span></label>";
+    }).join("");
+    Array.prototype.forEach.call(el.querySelectorAll("[data-wt]"), function (cb) {
+      cb.addEventListener("change", function () {
+        var t = cb.getAttribute("data-wt"), h = (state.hidden || []).filter(function (x) { return x !== t; });
+        if (!cb.checked) h.push(t);
+        state.hidden = h; saveState(); renderScreen();
+      });
+    });
+  }
   function renderWStats() {
     var el = $("wstats"), html = "<h2>Descriptive stats across your watchlist</h2>";
     if (!DATA) { el.innerHTML = html + '<p class="empty">No market data loaded.</p>'; return; }
-    var names = Object.keys(DATA.tickers), col = function (fn) { return names.map(function (t) { return fn(DATA.tickers[t]); }); };
+    var hid = hiddenSet(), all = Object.keys(DATA.tickers), names = all.filter(function (t) { return !hid[t]; });
+    if (!names.length) { el.innerHTML = html + '<p class="empty">Every ticker is switched off. Tick some under "Choose watchlist tickers".</p>'; return; }
+    var col = function (fn) { return names.map(function (t) { return fn(DATA.tickers[t]); }); };
     el.innerHTML = html + statsTable([
       { label: "1y return", d: describe(col(function (c) { return c.ret1y; }), names), f: function (v) { return sgn(v, 0); } },
       { label: "1y volatility", d: describe(col(function (c) { return c.vol; }), names), f: function (v) { return pct(v, 0); } },
       { label: "1y max drawdown", d: describe(col(function (c) { return c.maxdd; }), names), f: function (v) { return pct(v, 0); } },
       { label: "Average daily dollar volume", d: describe(col(function (c) { return c.adv && c.close ? c.adv * c.close : null; }), names), f: function (v) { return "$" + compact(v); } }],
-      "All " + names.length + " tickers in the loaded bundle, held or not. Use it to see where a candidate sits against the pack.");
+      names.length + " of " + all.length + " tickers in the loaded bundle" + (names.length < all.length ? " (" + (all.length - names.length) + " switched off)" : "") + ", held or not. Use it to see where a candidate sits against the pack.");
   }
 
   function renderRules(c) {
@@ -767,6 +793,8 @@
     $("addpct").value = state.limits.addPct;
     $("addpct").addEventListener("change", function () { var v = parseFloat($("addpct").value); if (isFinite(v) && v > 0) { state.limits.addPct = v; saveState(); renderScreen(); } });
     $("sectorf").addEventListener("change", renderScreen);
+    $("watch-all").addEventListener("click", function () { state.hidden = []; saveState(); renderWatchPicker(true); renderScreen(); });
+    $("watch-none").addEventListener("click", function () { state.hidden = DATA ? Object.keys(DATA.tickers) : []; saveState(); renderWatchPicker(true); renderScreen(); });
     $("textf").addEventListener("input", renderScreen);
     $("cash").value = state.cash || 0;
     $("cash").addEventListener("change", function () { state.cash = Math.max(0, parseFloat($("cash").value) || 0); saveState(); renderAll(true); });
