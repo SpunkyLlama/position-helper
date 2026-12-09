@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The repo has no package.json. The browser tests need Playwright only.
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+
+      # Every browser test file runs, so a new tests/*.test.cjs is picked up with no edit here.
+      - name: Browser tests
+        run: |
+          status=0
+          for f in tests/*.test.cjs; do
+            echo "::group::$f"
+            node "$f" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      # fetch_filings.py uses only the standard library, and the test fakes the SEC calls.
+      - name: Filings script test
+        run: python tests/fetch_filings_skips.test.py
