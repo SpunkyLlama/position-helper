@@ -124,3 +124,6 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 
 .chart .fan { fill: var(--accent); fill-opacity: .16; stroke: none; } .chart .mid { fill: none; stroke: var(--accent); stroke-width: 1.6; }
 #wi-fan-table .sub { display: block; color: var(--muted); font-size: 11px; }
+.fields.lad-row { display: grid; grid-template-columns: 90px 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 6px; }
+#wi-lad-add { margin-top: 6px; }
+@media (max-width: 560px) { .fields.lad-row { grid-template-columns: 1fr 1fr; } }
