@@ -205,14 +205,16 @@
     rows.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
     return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs };
   }
-  function portVol(items, onAssume) {
+  /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
+  function stressRho(r, stress) { return r + (stress || 0) * (1 - r); }
+  function portVol(items, onAssume, stress) {
     var use = items.filter(function (x) { return x.vol != null && x.w > 0; });
     if (!use.length) return null;
     var s = 0;
     for (var i = 0; i < use.length; i++) for (var j = 0; j < use.length; j++) {
       var r = rho(use[i].t, use[j].t);
       if (r == null) { r = 0.5; if (onAssume) onAssume(); }
-      s += use[i].w * use[j].w * r * use[i].vol * use[j].vol;
+      s += use[i].w * use[j].w * stressRho(r, stress) * use[i].vol * use[j].vol;
     }
     return Math.sqrt(Math.max(0, s));
   }
@@ -486,31 +488,36 @@
   /* Model for one horizon of t years: sd = volatility x volatility slider x sqrt(t); the median drifts at the assumed
      annual return (0 by default). Both sliders are the user's assumptions, not estimates. */
   var HORIZONS = [["1 week", 1 / 52], ["1 month", 1 / 12], ["3 months", 0.25], ["6 months", 0.5], ["1 year", 1]];
-  function wiMu() { return Math.log(1 + wi.dr / 100); }
-  function wiAt(P, vol, t, z) { var sd = vol * (wi.vm / 100) * Math.sqrt(t), m = wiMu() * t; return { sd: sd, lo: P * Math.exp(m - z * sd), mid: P * Math.exp(m), hi: P * Math.exp(m + z * sd) }; }
-  function fanHtml(c) {
-    var P = c.s.price, sh = c.s.shares, vol = c.h.vol, T = wiTarget(P);
-    if (vol == null) return '<p class="small-note">No volatility for ' + esc(c.s.ticker) + " in the loaded data, so no outlook range.</p>";
+  function wiMu(dr) { return Math.log(1 + (dr == null ? wi.dr : dr) / 100); }
+  function wiAt(P, vol, t, z, vm, dr) { var sd = vol * ((vm == null ? wi.vm : vm) / 100) * Math.sqrt(t), m = wiMu(dr) * t; return { sd: sd, lo: P * Math.exp(m - z * sd), mid: P * Math.exp(m), hi: P * Math.exp(m + z * sd) }; }
+  /* One fan chart and table for any starting value P (a price, or the portfolio's value). o = { P, vol, vm, dr, z, T, sh, name, volText, tid }. */
+  function fanBuild(o) {
+    var P = o.P, sh = o.sh, vol = o.vol, T = o.T, vm = o.vm, dr = o.dr, z = o.z;
+    if (vol == null) return '<p class="small-note">No volatility for ' + esc(o.name) + " in the loaded data, so no outlook range.</p>";
     var W = 640, H = 260, p = { l: 56, r: 16, t: 12, b: 28 }, N = 26, i, cur = { lo: [], mid: [], hi: [] };
-    for (i = 0; i <= N; i++) { var a = wiAt(P, vol, i / N, wi.z); cur.lo.push(a.lo); cur.mid.push(a.mid); cur.hi.push(a.hi); }
+    for (i = 0; i <= N; i++) { var a = wiAt(P, vol, i / N, z, vm, dr); cur.lo.push(a.lo); cur.mid.push(a.mid); cur.hi.push(a.hi); }
     var lo = Math.min.apply(null, cur.lo.concat([T, P])), hi = Math.max.apply(null, cur.hi.concat([T, P])), pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
     var X = function (t) { return p.l + (W - p.l - p.r) * t; }, Y = function (v) { return p.t + (H - p.t - p.b) * (1 - (v - lo) / (hi - lo)); };
     var path = function (arr) { return arr.map(function (v, k) { return (k ? "L" : "M") + X(k / N).toFixed(1) + " " + Y(v).toFixed(1); }).join(""); };
     var area = path(cur.hi) + cur.lo.map(function (v, k) { return "L" + X((N - k) / N).toFixed(1) + " " + Y(cur.lo[N - k]).toFixed(1); }).join("") + "Z";
     var grid = [lo + pad, (lo + hi) / 2, hi - pad].map(function (v) { return '<line class="grid" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/><text x="' + (p.l - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end">' + v.toFixed(0) + "</text>"; }).join("");
     var xs = HORIZONS.map(function (h) { return '<line class="grid" x1="' + X(h[1]).toFixed(1) + '" x2="' + X(h[1]).toFixed(1) + '" y1="' + p.t + '" y2="' + (H - p.b) + '"/><text x="' + X(h[1]).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (h[1] === 1 ? "end" : "middle") + '">' + h[0].replace(" months", "mo").replace(" month", "mo").replace(" week", "wk").replace(" year", "y") + "</text>"; }).join("");
-    var svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Scenario range for ' + esc(c.s.ticker) + ' over the next year">' + grid + xs +
+    var svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Scenario range for ' + esc(o.name) + ' over the next year">' + grid + xs +
       '<path class="fan" d="' + area + '"/><path class="mid" d="' + path(cur.mid) + '"/>' +
       '<line class="cost" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(T).toFixed(1) + '" y2="' + Y(T).toFixed(1) + '"/><text x="' + (W - p.r) + '" y="' + (Y(T) - 5).toFixed(1) + '" text-anchor="end">your target ' + T.toFixed(2) + "</text>" +
       '<circle cx="' + X(0) + '" cy="' + Y(P).toFixed(1) + '" r="3.5" fill="var(--accent)"/></svg>';
     var rows = HORIZONS.map(function (h) {
-      var r = wiAt(P, vol, h[1], wi.z), ab = T >= P, pU = 1 - normCdf((Math.log(T / P) - wiMu() * h[1]) / r.sd);
+      var r = wiAt(P, vol, h[1], z, vm, dr), ab = T >= P, pU = 1 - normCdf((Math.log(T / P) - wiMu(dr) * h[1]) / r.sd);
       var v = function (px) { return sh ? " <span class=\"sub\">" + usd(sh * px) + "</span>" : ""; };
       return "<tr><td>" + h[0] + '</td><td class="num">' + usd2(r.lo) + v(r.lo) + '</td><td class="num">' + usd2(r.mid) + v(r.mid) + '</td><td class="num">' + usd2(r.hi) + v(r.hi) + '</td><td class="num">' + pct(ab ? pU : 1 - pU, 0) + "</td></tr>";
     }).join("");
     var ab2 = T >= P;
-    return '<div class="chart">' + svg + '</div><div class="table-scroll"><table id="wi-fan-table"><thead><tr><th>Horizon</th><th class="num">Low (−' + wi.z.toFixed(1) + 'σ)</th><th class="num">Median</th><th class="num">High (+' + wi.z.toFixed(1) + 'σ)</th><th class="num">Chance ' + (ab2 ? "≥" : "≤") + " " + usd2(T) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>" +
-      '<p class="small-note" style="margin-top:6px">Shaded band: about ' + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with the past year's " + pct(vol, 0) + " volatility × " + wi.vm + "% and a median " + (wi.dr ? "moving at the " + sgn(wi.dr / 100, 0) + " a year you assumed" : "at today's price (no drift)") + (sh ? ". Small figures are the value of your " + +sh.toFixed(4) + " shares" : "") + ". No dividends. Past volatility understates a crash, and a drift is your assumption, not an estimate. This describes a range. It does not predict a price.</p>";
+    return '<div class="chart">' + svg + '</div><div class="table-scroll"><table id="' + o.tid + '"><thead><tr><th>Horizon</th><th class="num">Low (−' + z.toFixed(1) + 'σ)</th><th class="num">Median</th><th class="num">High (+' + z.toFixed(1) + 'σ)</th><th class="num">Chance ' + (ab2 ? "≥" : "≤") + " " + usd2(T) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>" +
+      '<p class="small-note" style="margin-top:6px">Shaded band: about ' + Math.round(erf(z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with " + o.volText + " × " + vm + "% and a median " + (dr ? "moving at the " + sgn(dr / 100, 0) + " a year you assumed" : "at today's level (no drift)") + (sh ? ". Small figures are the value of your " + +sh.toFixed(4) + " shares" : "") + ". No dividends. Past volatility understates a crash, and a drift is your assumption, not an estimate. This describes a range. It does not predict a price.</p>";
+  }
+  function fanHtml(c) {
+    var P = c.s.price, vol = c.h.vol;
+    return fanBuild({ P: P, vol: vol, vm: wi.vm, dr: wi.dr, z: wi.z, T: wiTarget(P), sh: c.s.shares, name: c.s.ticker, volText: "the past year's " + (vol != null ? pct(vol, 0) : "") + " volatility", tid: "wi-fan-table" });
   }
   function scenarioHtml(c) {
     var P = c.s.price, sh = c.s.shares, basis = c.s.basis, vol = c.h.vol, T = wiTarget(P), sd = vol != null ? vol * (wi.vm / 100) * Math.sqrt(wi.months / 12) : null, mM = wiMu() * (wi.months / 12);
@@ -687,6 +694,105 @@
     ladIn.addEventListener("click", function (e) { if (e.target.classList.contains("lad-del") && wi.ladder.length > 1) { wi.ladder.splice(+e.target.closest(".lad-row").getAttribute("data-i"), 1); rebuild(); } });
     $("wi-lad-add").addEventListener("click", function () { if (wi.ladder.length < 8) { wi.ladder.push({ side: "buy", px: "", sh: "" }); rebuild(); } });
     updateWhatIf();
+  }
+
+  /* ============ portfolio-wide what-if ============ */
+  /* A whole-market move M hits each stock as beta x M, where beta = correlation with SPY x (stock volatility / SPY
+     volatility), both from the loaded bundle. That is a one-factor shortcut built from last year's data: in a real
+     selloff correlations usually rise, so it can understate the damage. A typed move for a stock replaces its modelled one. */
+  var pw = { mkt: 0, ov: {}, sc: 0, vm: 100, dr: 0, z: 1, tgt: "" };
+  function pwBeta(t) {
+    if (t === "SPY") return 1;
+    var r = rho(t, "SPY"), v = DATA && DATA.tickers[t] ? DATA.tickers[t].vol : null, sv = DATA && DATA.tickers.SPY ? DATA.tickers.SPY.vol : null;
+    return r == null || !v || !sv ? null : r * v / sv;
+  }
+  /* Plain average of the pairwise correlations between the positions that have volatility data (0.5 where the bundle has none). */
+  function avgCorr(items, stress) {
+    var use = items.filter(function (x) { return x.vol != null && x.w > 0; }), sum = 0, n = 0, i, j, r;
+    for (i = 0; i < use.length; i++) for (j = i + 1; j < use.length; j++) { r = rho(use[i].t, use[j].t); if (r == null) r = 0.5; sum += stressRho(r, stress); n++; }
+    return n ? sum / n : null;
+  }
+  function pwCalc() {
+    var d = derive(), M = pw.mkt / 100, cash = +state.cash || 0, k = { d: d, rows: [], total2: cash, cash: cash, basis: 0, gain0: 0, gain1: 0, assumedBeta: false };
+    d.rows.forEach(function (r) {
+      if (!r.t || !r.value) return;
+      var b = r.hasData ? pwBeta(r.t) : null, auto = !r.hasData ? 0 : (b == null ? M : b * M), o = pw.ov[r.t] != null && pw.ov[r.t] !== "" ? parseFloat(pw.ov[r.t]) / 100 : null;
+      if (r.hasData && b == null) k.assumedBeta = true;
+      var mv = o != null && isFinite(o) ? o : auto; if (mv < -1) mv = -1;
+      var v2 = r.value * (1 + mv);
+      k.rows.push({ r: r, beta: b, auto: auto, mv: mv, typed: o != null && isFinite(o), v2: v2 });
+      k.total2 += v2;
+      if (r.cost > 0) { k.basis += r.sh * r.cost; k.gain0 += r.value - r.sh * r.cost; k.gain1 += v2 - r.sh * r.cost; }
+    });
+    k.sectors = {}; k.items = [];
+    k.rows.forEach(function (x) { x.w2 = k.total2 ? x.v2 / k.total2 : 0; k.sectors[x.r.sector] = (k.sectors[x.r.sector] || 0) + x.w2; k.items.push({ t: x.r.t, w: x.w2, vol: x.r.vol }); });
+    k.pv2 = portVol(k.items, null, pw.sc / 100); k.pvAll = portVol(k.items, null, 1);
+    k.ac0 = avgCorr(k.items, 0); k.ac1 = avgCorr(k.items, pw.sc / 100);
+    return k;
+  }
+  function pwSummaryHtml(k) {
+    var d = k.d, L = state.limits, mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; }, t0 = d.total, t1 = k.total2, dl = t1 - t0;
+    var top0 = d.rows.reduce(function (a, r) { return r.w > a.w ? r : a; }, { w: 0, t: "" }), top1 = k.rows.reduce(function (a, x) { return x.w2 > a.w ? { w: x.w2, t: x.r.t } : a; }, { w: 0, t: "" });
+    var rows = [["Portfolio value", usd(t0) + " → " + usd(t1) + " (" + (t0 ? sgn(t1 / t0 - 1) : "n/a") + ")", mk(dl)],
+      ["Change in value", (dl < 0 ? "−" : dl > 0 ? "+" : "") + usd(Math.abs(dl)), mk(dl)],
+      ["Gain or loss vs your cost (positions with a cost)", k.basis ? usd(k.gain0) + " → " + usd(k.gain1) : "n/a", k.basis ? mk(k.gain1) : ""],
+      ["Largest position", (top0.t || "none") + " " + pct(top0.w) + " → " + (top1.t || "none") + " " + pct(top1.w) + " of " + L.maxStock + "% max", top1.w > L.maxStock / 100 ? "amb" : ""],
+      ["Estimated portfolio volatility", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (k.pv2 != null ? pct(k.pv2) : "n/a") + " of " + L.volBudget + "% budget", k.pv2 != null && k.pv2 > L.volBudget / 100 ? "amb" : ""],
+      ["Average correlation between your stocks", (k.ac0 != null ? k.ac0.toFixed(2) : "n/a") + " → " + (k.ac1 != null ? k.ac1.toFixed(2) : "n/a"), ""],
+      ["Volatility if every pair moved together (correlation 1)", k.pvAll != null ? pct(k.pvAll) + " of " + L.volBudget + "% budget" : "n/a", k.pvAll != null && k.pvAll > L.volBudget / 100 ? "amb" : ""]];
+    var fl = [];
+    k.rows.forEach(function (x) { if (x.w2 > L.maxStock / 100) fl.push(["bad", x.r.t + " would be " + pct(x.w2) + " of the portfolio, over your " + L.maxStock + "% per-stock limit."]); });
+    Object.keys(k.sectors).forEach(function (sec) { if (sec !== "Unknown" && k.sectors[sec] > L.maxSector / 100) fl.push(["bad", sec + " would be " + pct(k.sectors[sec]) + ", over your " + L.maxSector + "% sector limit."]); });
+    if (k.pv2 != null && k.pv2 > L.volBudget / 100) fl.push(["bad", "Estimated portfolio volatility would be " + pct(k.pv2) + ", over your " + L.volBudget + "% budget."]);
+    if (k.assumedBeta) fl.push(["warn", "Some positions have no correlation with SPY in the loaded data, so they were given a beta of 1."]);
+    if (!fl.length) fl.push(["good", "No limit you set is tripped after this scenario."]);
+    return '<dl class="stats">' + rows.map(function (r) { return "<dt>" + esc(r[0]) + '</dt><dd class="' + r[2] + '">' + esc(r[1]) + "</dd>"; }).join("") + "</dl>" +
+      '<ul class="flags">' + fl.map(function (f) { return '<li class="' + f[0] + '">' + esc(f[1]) + "</li>"; }).join("") + "</ul>";
+  }
+  function pwUpdate() {
+    var k = pwCalc(); if (!$("pw-out")) return;
+    $("pw-mkt-out").textContent = (pw.mkt > 0 ? "+" : "") + pw.mkt + "%" + (DATA && DATA.tickers.SPY ? "" : " (no SPY in the data: every beta is 1)");
+    $("pw-sc-out").textContent = pw.sc + "%" + (pw.sc ? " of the way to 1" : " (last year's correlations)");
+    $("pw-vm-out").textContent = pw.vm + "% of the portfolio's estimate"; $("pw-dr-out").textContent = (pw.dr > 0 ? "+" : "") + pw.dr + "% a year" + (pw.dr ? "" : " (none)");
+    $("pw-z-out").textContent = "±" + pw.z.toFixed(1) + "σ (about " + Math.round(erf(pw.z / Math.SQRT2) * 100) + "% of outcomes)";
+    k.rows.forEach(function (x, i) {
+      var q = function (c) { return document.querySelector('#pw-table tr[data-i="' + i + '"] [data-c="' + c + '"]'); };
+      q("beta").textContent = x.beta == null ? "n/a" : x.beta.toFixed(2);
+      q("val").textContent = usd(x.r.value) + " → " + usd(x.v2);
+      var g = x.r.cost > 0 ? x.v2 - x.r.sh * x.r.cost : null;
+      q("gl").textContent = g == null ? "n/a" : usd(g) + " (" + sgn(g / (x.r.sh * x.r.cost)) + ")"; q("gl").className = "num " + (g == null ? "" : g < 0 ? "neg" : g > 0 ? "pos" : "");
+      q("w").textContent = pct(x.r.w) + " → " + pct(x.w2);
+      var inp = q("mv").firstChild; inp.placeholder = (x.auto * 100).toFixed(1);
+    });
+    $("pw-sum").innerHTML = pwSummaryHtml(k);
+    var T = parseFloat(pw.tgt) > 0 ? parseFloat(pw.tgt) : k.total2;
+    $("pw-fan").innerHTML = k.pv2 == null ? '<p class="small-note">No volatility for any position in the loaded data, so no outlook range.</p>' :
+      fanBuild({ P: k.total2, vol: k.pv2, vm: pw.vm, dr: pw.dr, z: pw.z, T: T, sh: null, name: "your portfolio", volText: "the portfolio's estimated " + pct(k.pv2, 0) + " volatility (each stock's volatility and the correlations between them)", tid: "pw-fan-table" });
+  }
+  function renderPWhatIf() {
+    var el = $("pwhatif"), k = pwCalc(), sig = k.rows.map(function (x) { return x.r.t; }).join(",");
+    /* Rebuild only when the list of positions changes, so a limit or share edit never destroys an input being used. */
+    if (k.rows.length && el.getAttribute("data-sig") === sig && $("pw-table")) { pwUpdate(); return; }
+    el.setAttribute("data-sig", sig);
+    if (!k.rows.length) { el.innerHTML = '<h2>Portfolio what if</h2><p class="empty">Add holdings with prices to test the portfolio as a whole.</p>'; return; }
+    el.innerHTML = '<h2>Portfolio what if</h2><p class="small-note" style="margin:6px 0 12px">Move the whole market, or type a move for any stock, and see the portfolio value, balance and limits afterwards. Then see where that value could go over the next year. Nothing here is saved.</p>' +
+      '<div class="slider-row"><label for="pw-mkt">Whole-market move <output id="pw-mkt-out"></output></label><input id="pw-mkt" type="range" min="-50" max="50" step="1" value="' + pw.mkt + '"></div>' +
+      '<div class="table-scroll"><table id="pw-table"><thead><tr><th>Ticker</th><th class="num" title="Correlation with SPY x stock volatility / SPY volatility">Beta to SPY</th><th class="num" title="The faint number is the modelled move. Type a move to replace it.">Move (%): modelled, or type yours</th><th class="num">Weight</th><th class="num">Value</th><th class="num">Gain or loss vs your cost</th></tr></thead><tbody>' +
+      k.rows.map(function (x, i) { return '<tr data-i="' + i + '"><td>' + esc(x.r.t) + '</td><td class="num" data-c="beta"></td><td class="num" data-c="mv"><input class="holdings-input pw-mv" type="number" step="1" data-t="' + esc(x.r.t) + '" value="' + esc(pw.ov[x.r.t] == null ? "" : pw.ov[x.r.t]) + '" aria-label="Move for ' + esc(x.r.t) + '"></td><td class="num" data-c="w"></td><td class="num" data-c="val"></td><td class="num" data-c="gl"></td></tr>'; }).join("") + "</tbody></table></div>" +
+      '<div class="slider-row"><label for="pw-sc">Stress correlation <output id="pw-sc-out"></output></label><input id="pw-sc" type="range" min="0" max="100" step="5" value="' + pw.sc + '"></div>' +
+      '<div id="pw-out"><div id="pw-sum" style="margin-top:12px"></div>' +
+      '<p class="small-note" style="margin-top:8px">The market move reaches each stock as beta x the move, a one-factor shortcut from last year\'s data. In a real selloff correlations usually rise, so this can understate the damage. A move you type replaces the modelled one. Stress correlation pulls every pair of correlations toward 1, as happens in a crash, and changes the volatility estimate, the volatility flag and the fan below. It does not change the market move above. Cash does not move. Dividends, taxes and trading costs are not modelled.</p>' +
+      '<h3 style="margin-top:20px">Where that value could go</h3><div class="grid"><div class="col-in">' +
+      '<div class="slider-row"><label for="pw-vm">Volatility <output id="pw-vm-out"></output></label><input id="pw-vm" type="range" min="50" max="200" step="5" value="' + pw.vm + '"></div>' +
+      '<div class="slider-row"><label for="pw-z">Band width <output id="pw-z-out"></output></label><input id="pw-z" type="range" min="0.5" max="2.5" step="0.5" value="' + pw.z + '"></div></div><div class="col-in">' +
+      '<div class="slider-row"><label for="pw-dr">Assumed return <output id="pw-dr-out"></output></label><input id="pw-dr" type="range" min="-30" max="30" step="1" value="' + pw.dr + '"></div>' +
+      '<div class="fields" style="margin-top:8px"><div class="field"><label for="pw-tgt">Target portfolio value ($), blank = the scenario value</label><input id="pw-tgt" type="number" min="0" step="100" value="' + esc(pw.tgt) + '"></div></div></div></div>' +
+      '<div id="pw-fan" style="margin-top:8px"></div></div>';
+    var on = function (id, fn) { $(id).addEventListener("input", function () { fn($(id)); pwUpdate(); }); };
+    on("pw-mkt", function (e) { pw.mkt = +e.value; }); on("pw-sc", function (e) { pw.sc = +e.value; }); on("pw-vm", function (e) { pw.vm = +e.value; }); on("pw-dr", function (e) { pw.dr = +e.value; });
+    on("pw-z", function (e) { pw.z = +e.value; }); on("pw-tgt", function (e) { pw.tgt = e.value; });
+    $("pw-table").addEventListener("input", function (e) { if (e.target.classList.contains("pw-mv")) { pw.ov[e.target.getAttribute("data-t")] = e.target.value; pwUpdate(); } });
+    pwUpdate();
   }
 
   /* ============ descriptive stats ============ */
@@ -889,7 +995,7 @@
 
   /* ============ wiring ============ */
   function renderAll(skipHoldings) {
-    renderBalance(); renderPStats();
+    renderBalance(); renderPStats(); renderPWhatIf();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
@@ -942,7 +1048,7 @@
   loadState();
   bindLimits();
   Promise.all([loadData(), loadFilings()]).then(function () {
-    renderBadge(); renderTickerList(); renderHoldings(); renderBalance(); renderPStats();
+    renderBadge(); renderTickerList(); renderHoldings(); renderBalance(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
   });
 })();
