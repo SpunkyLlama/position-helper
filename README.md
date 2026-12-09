@@ -54,6 +54,8 @@ Ladder: levels are applied top to bottom as if every one fills. A sell removes s
 
 Add shares: the purchase is paid with new money by default, so the portfolio total rises by the market value of the added shares. Tick "Pay from cash" to fund it from the cash in the portfolio instead. Taxes, commissions and slippage are not modeled. The volume figure is the added shares as a share of one typical day's volume. No threshold is applied: how much is too much is your call.
 
+Stress correlation (Portfolio what if): the slider moves every pairwise correlation that fraction of the way to 1 (rho' = rho + s x (1 - rho)). It raises the estimated portfolio volatility, can trip the volatility limit, and widens the fan. It does not change the market-move slider or the betas. It also shows the average correlation and the volatility if every pair moved together (correlation 1, so no diversification). It is a what-if on one assumption, not a forecast of what correlations will do.
+
 Portfolio what if: a market move M hits each stock as beta x M, where beta = correlation with SPY x (stock volatility / SPY volatility), from the loaded bundle. It is a one-factor shortcut from last year's data. In a real selloff correlations usually rise, so it can understate the damage. A stock with no correlation to SPY in the data gets a beta of 1 (flagged). Cash does not move. The portfolio fan uses the estimated portfolio volatility from every stock's volatility and the correlations, recomputed at the scenario weights.
 
 Standard deviations are the sample kind (divide by n minus 1). With only a handful of positions, read them as a description of what you hold.

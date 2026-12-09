@@ -111,6 +111,34 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
   check("portfolio what-if: no console errors", page.errs.length === 0, page.errs.join("; "));
   await page.context().close();
 
+  // Stress correlation: every pairwise correlation moves s of the way to 1, rho' = rho + s (1 - rho).
+  {
+    const p4 = await fresh(browser, base, BUFFETT), w = Object.fromEntries(NAMES.map((t) => [t, 1 / 7]));
+    const pvS = (st) => { let q = 0; for (const a of NAMES) for (const b of NAMES) { const r = corr(a, b); q += w[a] * w[b] * (r + st * (1 - r)) * vol(a) * vol(b); } return Math.sqrt(q); };
+    const ac = (st) => { let q = 0, n = 0; for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) { const r = corr(NAMES[i], NAMES[j]); q += r + st * (1 - r); n++; } return q / n; };
+    const allTogether = NAMES.reduce((a, t) => a + vol(t) / 7, 0);
+    let s4 = await dl(p4);
+    eq("stress 0: average correlation unchanged", s4["Average correlation between your stocks"], ac(0).toFixed(2) + " → " + ac(0).toFixed(2));
+    eq("stress 0: reference row = sum of w x vol (every pair at correlation 1)", s4["Volatility if every pair moved together (correlation 1)"], (allTogether * 100).toFixed(1) + "% of 20% budget");
+    await setRange(p4, "pw-sc", 50);
+    s4 = await dl(p4);
+    eq("stress 50%: volatility after = sqrt(w' C w) with rho' = rho + 0.5 (1 - rho)", s4["Estimated portfolio volatility"], (pvS(0) * 100).toFixed(1) + "% → " + (pvS(0.5) * 100).toFixed(1) + "% of 20% budget");
+    eq("stress 50%: average correlation before and after", s4["Average correlation between your stocks"], ac(0).toFixed(2) + " → " + ac(0.5).toFixed(2));
+    eq("stress label", await p4.textContent("#pw-sc-out"), "50% of the way to 1");
+    const f4 = await fan(p4);
+    eq("stress 50%: fan 1-year low uses the stressed volatility", f4["1 year"][0], usd2(70000 * Math.exp(-pvS(0.5))));
+    await setRange(p4, "pw-sc", 100);
+    s4 = await dl(p4);
+    eq("stress 100%: volatility after = the every-pair-together figure", s4["Estimated portfolio volatility"].split(" → ")[1], (allTogether * 100).toFixed(1) + "% of 20% budget");
+    eq("stress 100%: average correlation 1.00", s4["Average correlation between your stocks"].split(" → ")[1], "1.00");
+    check("stress: raises volatility", pvS(1) > pvS(0.5) && pvS(0.5) > pvS(0), "not monotonic");
+    await setRange(p4, "pw-sc", 0);
+    s4 = await dl(p4);
+    eq("stress back to 0 restores the volatility", s4["Estimated portfolio volatility"], (pvS(0) * 100).toFixed(1) + "% → " + (pvS(0) * 100).toFixed(1) + "% of 20% budget");
+    check("stress: no console errors", p4.errs.length === 0, p4.errs.join("; "));
+    await p4.context().close();
+  }
+
   // Limits are checked after the scenario: a 10% per-stock limit is tripped by 14.3% weights.
   const p2 = await fresh(browser, base, { maxStock: 10, maxSector: 40, maxCorr: 0.85, volBudget: 20, ddBudget: 45 });
   check("limit flag after scenario: over the 10% per-stock limit", /over your 10% per-stock limit/.test(await p2.textContent("#pw-sum")), (await p2.textContent("#pw-sum")).slice(0, 300));

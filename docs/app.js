@@ -205,14 +205,16 @@
     rows.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
     return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs };
   }
-  function portVol(items, onAssume) {
+  /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
+  function stressRho(r, stress) { return r + (stress || 0) * (1 - r); }
+  function portVol(items, onAssume, stress) {
     var use = items.filter(function (x) { return x.vol != null && x.w > 0; });
     if (!use.length) return null;
     var s = 0;
     for (var i = 0; i < use.length; i++) for (var j = 0; j < use.length; j++) {
       var r = rho(use[i].t, use[j].t);
       if (r == null) { r = 0.5; if (onAssume) onAssume(); }
-      s += use[i].w * use[j].w * r * use[i].vol * use[j].vol;
+      s += use[i].w * use[j].w * stressRho(r, stress) * use[i].vol * use[j].vol;
     }
     return Math.sqrt(Math.max(0, s));
   }
@@ -698,11 +700,17 @@
   /* A whole-market move M hits each stock as beta x M, where beta = correlation with SPY x (stock volatility / SPY
      volatility), both from the loaded bundle. That is a one-factor shortcut built from last year's data: in a real
      selloff correlations usually rise, so it can understate the damage. A typed move for a stock replaces its modelled one. */
-  var pw = { mkt: 0, ov: {}, vm: 100, dr: 0, z: 1, tgt: "" };
+  var pw = { mkt: 0, ov: {}, sc: 0, vm: 100, dr: 0, z: 1, tgt: "" };
   function pwBeta(t) {
     if (t === "SPY") return 1;
     var r = rho(t, "SPY"), v = DATA && DATA.tickers[t] ? DATA.tickers[t].vol : null, sv = DATA && DATA.tickers.SPY ? DATA.tickers.SPY.vol : null;
     return r == null || !v || !sv ? null : r * v / sv;
+  }
+  /* Plain average of the pairwise correlations between the positions that have volatility data (0.5 where the bundle has none). */
+  function avgCorr(items, stress) {
+    var use = items.filter(function (x) { return x.vol != null && x.w > 0; }), sum = 0, n = 0, i, j, r;
+    for (i = 0; i < use.length; i++) for (j = i + 1; j < use.length; j++) { r = rho(use[i].t, use[j].t); if (r == null) r = 0.5; sum += stressRho(r, stress); n++; }
+    return n ? sum / n : null;
   }
   function pwCalc() {
     var d = derive(), M = pw.mkt / 100, cash = +state.cash || 0, k = { d: d, rows: [], total2: cash, cash: cash, basis: 0, gain0: 0, gain1: 0, assumedBeta: false };
@@ -718,7 +726,8 @@
     });
     k.sectors = {}; k.items = [];
     k.rows.forEach(function (x) { x.w2 = k.total2 ? x.v2 / k.total2 : 0; k.sectors[x.r.sector] = (k.sectors[x.r.sector] || 0) + x.w2; k.items.push({ t: x.r.t, w: x.w2, vol: x.r.vol }); });
-    k.pv2 = portVol(k.items);
+    k.pv2 = portVol(k.items, null, pw.sc / 100); k.pvAll = portVol(k.items, null, 1);
+    k.ac0 = avgCorr(k.items, 0); k.ac1 = avgCorr(k.items, pw.sc / 100);
     return k;
   }
   function pwSummaryHtml(k) {
@@ -728,7 +737,9 @@
       ["Change in value", (dl < 0 ? "−" : dl > 0 ? "+" : "") + usd(Math.abs(dl)), mk(dl)],
       ["Gain or loss vs your cost (positions with a cost)", k.basis ? usd(k.gain0) + " → " + usd(k.gain1) : "n/a", k.basis ? mk(k.gain1) : ""],
       ["Largest position", (top0.t || "none") + " " + pct(top0.w) + " → " + (top1.t || "none") + " " + pct(top1.w) + " of " + L.maxStock + "% max", top1.w > L.maxStock / 100 ? "amb" : ""],
-      ["Estimated portfolio volatility", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (k.pv2 != null ? pct(k.pv2) : "n/a") + " of " + L.volBudget + "% budget", k.pv2 != null && k.pv2 > L.volBudget / 100 ? "amb" : ""]];
+      ["Estimated portfolio volatility", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (k.pv2 != null ? pct(k.pv2) : "n/a") + " of " + L.volBudget + "% budget", k.pv2 != null && k.pv2 > L.volBudget / 100 ? "amb" : ""],
+      ["Average correlation between your stocks", (k.ac0 != null ? k.ac0.toFixed(2) : "n/a") + " → " + (k.ac1 != null ? k.ac1.toFixed(2) : "n/a"), ""],
+      ["Volatility if every pair moved together (correlation 1)", k.pvAll != null ? pct(k.pvAll) + " of " + L.volBudget + "% budget" : "n/a", k.pvAll != null && k.pvAll > L.volBudget / 100 ? "amb" : ""]];
     var fl = [];
     k.rows.forEach(function (x) { if (x.w2 > L.maxStock / 100) fl.push(["bad", x.r.t + " would be " + pct(x.w2) + " of the portfolio, over your " + L.maxStock + "% per-stock limit."]); });
     Object.keys(k.sectors).forEach(function (sec) { if (sec !== "Unknown" && k.sectors[sec] > L.maxSector / 100) fl.push(["bad", sec + " would be " + pct(k.sectors[sec]) + ", over your " + L.maxSector + "% sector limit."]); });
@@ -741,6 +752,7 @@
   function pwUpdate() {
     var k = pwCalc(); if (!$("pw-out")) return;
     $("pw-mkt-out").textContent = (pw.mkt > 0 ? "+" : "") + pw.mkt + "%" + (DATA && DATA.tickers.SPY ? "" : " (no SPY in the data: every beta is 1)");
+    $("pw-sc-out").textContent = pw.sc + "%" + (pw.sc ? " of the way to 1" : " (last year's correlations)");
     $("pw-vm-out").textContent = pw.vm + "% of the portfolio's estimate"; $("pw-dr-out").textContent = (pw.dr > 0 ? "+" : "") + pw.dr + "% a year" + (pw.dr ? "" : " (none)");
     $("pw-z-out").textContent = "±" + pw.z.toFixed(1) + "σ (about " + Math.round(erf(pw.z / Math.SQRT2) * 100) + "% of outcomes)";
     k.rows.forEach(function (x, i) {
@@ -767,8 +779,9 @@
       '<div class="slider-row"><label for="pw-mkt">Whole-market move <output id="pw-mkt-out"></output></label><input id="pw-mkt" type="range" min="-50" max="50" step="1" value="' + pw.mkt + '"></div>' +
       '<div class="table-scroll"><table id="pw-table"><thead><tr><th>Ticker</th><th class="num" title="Correlation with SPY x stock volatility / SPY volatility">Beta to SPY</th><th class="num" title="The faint number is the modelled move. Type a move to replace it.">Move (%): modelled, or type yours</th><th class="num">Weight</th><th class="num">Value</th><th class="num">Gain or loss vs your cost</th></tr></thead><tbody>' +
       k.rows.map(function (x, i) { return '<tr data-i="' + i + '"><td>' + esc(x.r.t) + '</td><td class="num" data-c="beta"></td><td class="num" data-c="mv"><input class="holdings-input pw-mv" type="number" step="1" data-t="' + esc(x.r.t) + '" value="' + esc(pw.ov[x.r.t] == null ? "" : pw.ov[x.r.t]) + '" aria-label="Move for ' + esc(x.r.t) + '"></td><td class="num" data-c="w"></td><td class="num" data-c="val"></td><td class="num" data-c="gl"></td></tr>'; }).join("") + "</tbody></table></div>" +
+      '<div class="slider-row"><label for="pw-sc">Stress correlation <output id="pw-sc-out"></output></label><input id="pw-sc" type="range" min="0" max="100" step="5" value="' + pw.sc + '"></div>' +
       '<div id="pw-out"><div id="pw-sum" style="margin-top:12px"></div>' +
-      '<p class="small-note" style="margin-top:8px">The market move reaches each stock as beta x the move, a one-factor shortcut from last year\'s data. In a real selloff correlations usually rise, so this can understate the damage. A move you type replaces the modelled one. Cash does not move. Dividends, taxes and trading costs are not modelled.</p>' +
+      '<p class="small-note" style="margin-top:8px">The market move reaches each stock as beta x the move, a one-factor shortcut from last year\'s data. In a real selloff correlations usually rise, so this can understate the damage. A move you type replaces the modelled one. Stress correlation pulls every pair of correlations toward 1, as happens in a crash, and changes the volatility estimate, the volatility flag and the fan below. It does not change the market move above. Cash does not move. Dividends, taxes and trading costs are not modelled.</p>' +
       '<h3 style="margin-top:20px">Where that value could go</h3><div class="grid"><div class="col-in">' +
       '<div class="slider-row"><label for="pw-vm">Volatility <output id="pw-vm-out"></output></label><input id="pw-vm" type="range" min="50" max="200" step="5" value="' + pw.vm + '"></div>' +
       '<div class="slider-row"><label for="pw-z">Band width <output id="pw-z-out"></output></label><input id="pw-z" type="range" min="0.5" max="2.5" step="0.5" value="' + pw.z + '"></div></div><div class="col-in">' +
@@ -776,7 +789,7 @@
       '<div class="fields" style="margin-top:8px"><div class="field"><label for="pw-tgt">Target portfolio value ($), blank = the scenario value</label><input id="pw-tgt" type="number" min="0" step="100" value="' + esc(pw.tgt) + '"></div></div></div></div>' +
       '<div id="pw-fan" style="margin-top:8px"></div></div>';
     var on = function (id, fn) { $(id).addEventListener("input", function () { fn($(id)); pwUpdate(); }); };
-    on("pw-mkt", function (e) { pw.mkt = +e.value; }); on("pw-vm", function (e) { pw.vm = +e.value; }); on("pw-dr", function (e) { pw.dr = +e.value; });
+    on("pw-mkt", function (e) { pw.mkt = +e.value; }); on("pw-sc", function (e) { pw.sc = +e.value; }); on("pw-vm", function (e) { pw.vm = +e.value; }); on("pw-dr", function (e) { pw.dr = +e.value; });
     on("pw-z", function (e) { pw.z = +e.value; }); on("pw-tgt", function (e) { pw.tgt = e.value; });
     $("pw-table").addEventListener("input", function (e) { if (e.target.classList.contains("pw-mv")) { pw.ov[e.target.getAttribute("data-t")] = e.target.value; pwUpdate(); } });
     pwUpdate();
