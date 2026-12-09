@@ -7,6 +7,7 @@ A static web app (GitHub Pages) plus a local Python script that fetches prices.
 - **Screen**: ranks stocks in your watchlist that you don't own by how much they help those limits.
 - **Choose watchlist tickers** (Screen tab): a checklist of every ticker in the loaded bundle. Untick one and it drops out of the candidates table and the watchlist stats. It is saved in your browser. It does not change what the fetch scripts download: for that, edit `watchlist.local.csv`.
 - **Price outlook** (top of What if): a fan chart and table of the low, median and high price after 1 week, 1, 3 and 6 months and 1 year, with the value of your shares at each, and the chance of reaching your target price at each horizon. Two sliders are yours to set: volatility (50-200% of the past year's) and an assumed annual return (default 0). They also drive the Price scenario table below it.
+- **Portfolio what if** (Portfolio tab): a whole-market move slider and a box per stock to type your own move. It shows value, gain or loss vs cost, new weights, the largest position, estimated volatility and any limit tripped afterwards. Below that, the same fan chart and horizons as the single-stock outlook, for the portfolio's total value, starting from the scenario value.
 - **What if** (in the Decide tab): sliders for a target price, a horizon and a volatility band, and an add-shares box, so you can see what a price or a purchase does to value, cost basis, weight, limits and estimated volatility.
 - **Descriptive stats**: min, max, median, mean and sample standard deviation for one stock's last year of prices, returns and volume (Decide), across your positions (Portfolio) and across the whole watchlist (Screen).
 
@@ -49,6 +50,8 @@ The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the fil
 The price band assumes the log price is normally distributed with the stock's past-year volatility (times the volatility slider), a median at today's price (or moving at the annual return you assume; default none) and no dividends. The assumed return is your input, not an estimate. The chance of reaching a target is read off that distribution. It describes a range from past volatility, which understates a crash. It does not predict a price, and the probability is only as good as that assumption.
 
 Add shares: the purchase is paid with new money by default, so the portfolio total rises by the market value of the added shares. Tick "Pay from cash" to fund it from the cash in the portfolio instead. Taxes, commissions and slippage are not modeled. The volume figure is the added shares as a share of one typical day's volume. No threshold is applied: how much is too much is your call.
+
+Portfolio what if: a market move M hits each stock as beta x M, where beta = correlation with SPY x (stock volatility / SPY volatility), from the loaded bundle. It is a one-factor shortcut from last year's data. In a real selloff correlations usually rise, so it can understate the damage. A stock with no correlation to SPY in the data gets a beta of 1 (flagged). Cash does not move. The portfolio fan uses the estimated portfolio volatility from every stock's volatility and the correlations, recomputed at the scenario weights.
 
 Standard deviations are the sample kind (divide by n minus 1). With only a handful of positions, read them as a description of what you hold.
 
