@@ -409,7 +409,7 @@
       return f; } },
     L_exit: { kind: "sell", title: "Re-evaluate. Reduce or exit.", text: "New information broke the case, or you would not buy it today for a reason that is not the price.", facts: function (c) {
       return ruleLines(c).concat(["Decide the exit size now, by thesis: all, or down to a smaller weight you would hold."], exitTax(c.s), ["Compare with a hedge: a protective put or a collar keeps the shares but floors the loss. Puts cost more when implied volatility is high."]); } },
-    L_review: { kind: "wait", title: "Review at the next filing. Do not act mid-quarter.", text: "One bad quarter inside your stated tolerance is a flag, not a verdict.", facts: function () {
+    L_review: { kind: "wait", title: "Review at the next filing. Do not act mid-quarter.", text: "One bad quarter inside your stated tolerance is a flag, not a verdict.", facts: function (c) {
       return ruleLines(c).concat(["Note the metric, the level, and the date in the journal.", "Set the kill level now: the value at which a second miss means exit.", "Re-check at the next 10-Q."]); } },
     L_trimval: { kind: "sell", title: "Trim on valuation.", text: "The business is fine and the price implies more growth than you believe. Sell part, keep the thesis.", facts: function (c) {
       return ["Work backward from the price: what growth rate does " + usd2(c.s.price) + " assume, and do you believe it?", "Trim toward your target weight rather than all at once."].concat(exitTax(c.s)); } },
