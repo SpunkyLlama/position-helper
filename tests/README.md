@@ -73,3 +73,12 @@ python tests/fetch_filings_skips.test.py
 ```
 
 Standard library only, no network (the SEC calls are faked). It checks that a 404 from the SEC's company-facts endpoint, which is what funds and trusts such as SPY return, is reported as a skip with a reason, that any other HTTP error is still reported as FAILED, and that good companies are still written. It tests the reporting only. It does not check real SEC responses.
+
+## Short price history (recent IPOs such as ANT)
+
+```
+python tests/fetch_data_short.test.py
+node tests/shorthist.test.cjs
+```
+
+The Python test (standard library, made-up prices) checks that `fetch_data.py` gives a stock with 10 to 59 trading days a volatility flagged `short: true` with its day count, leaves out the 1-year drawdown and return for it, still gives it correlations, and starts the demo ANT at its 2026-11-19 IPO. The browser test patches ANT into the demo bundle and checks that the app names ANT's short window on the Portfolio and Decide tabs, and that a holding with no volatility is named as left out of the portfolio volatility estimate instead of dropped silently. Volatility from 16 days is noisy: read it as a rough figure.

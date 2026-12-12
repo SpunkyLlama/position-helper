@@ -43,3 +43,7 @@ jobs:
       # fetch_filings.py uses only the standard library, and the test fakes the SEC calls.
       - name: Filings script test
         run: python tests/fetch_filings_skips.test.py
+
+      # fetch_data.py's stats are standard library; the test makes up its own prices (no Yahoo).
+      - name: Fetch data short-history test
+        run: python tests/fetch_data_short.test.py
