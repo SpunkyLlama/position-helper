@@ -81,3 +81,12 @@ node tests/evaluate.test.cjs
 ```
 
 Same setup and demo bundle, with the drift fixture. They pin the contract for `evaluate({ holdings, cash, limits })`, the pure function behind the planned before-and-after what-if: it must return what the Portfolio tab shows today (every Balance bar, the limit flags, the estimated volatility), leave the saved portfolio, the page and its own argument untouched, and get hand-worked what-if arithmetic right (trim NVDA to 200 shares: NVDA 25%, Technology 50%; add 100 XOM at $100 with $5,000 cash: XOM 8.70%). They fail until `evaluate()` exists in `docs/app.js` and is exposed as `window.PositionHelper.evaluate`. The test file's header lists the contract and the decisions left open.
+
+## Short price history (recent IPOs such as ANT)
+
+```
+python tests/fetch_data_short.test.py
+node tests/shorthist.test.cjs
+```
+
+The Python test (standard library, made-up prices) checks that `fetch_data.py` gives a stock with 10 to 59 trading days a volatility flagged `short: true` with its day count, leaves out the 1-year drawdown and return for it, still gives it correlations, and starts the demo ANT at its 2026-11-19 IPO. The browser test patches ANT into the demo bundle and checks that the app names ANT's short window on the Portfolio and Decide tabs, and that a holding with no volatility is named as left out of the portfolio volatility estimate instead of dropped silently. Volatility from 16 days is noisy: read it as a rough figure.
