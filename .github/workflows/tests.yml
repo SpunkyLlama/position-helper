@@ -13,24 +13,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       # The repo has no package.json. The browser tests need Playwright only.
       - name: Install Playwright and Chromium
+        id: install
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
 
+      # Every test step below runs even when an earlier test step fails, so one run shows every failure.
+      # The job still fails if any of them fails. Browser tests need the install to have worked.
+
       # Every browser test file runs, so a new tests/*.test.cjs is picked up with no edit here.
       - name: Browser tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           status=0
           for f in tests/*.test.cjs; do
@@ -42,4 +47,5 @@ jobs:
 
       # fetch_filings.py uses only the standard library, and the test fakes the SEC calls.
       - name: Filings script test
+        if: ${{ !cancelled() }}
         run: python tests/fetch_filings_skips.test.py
