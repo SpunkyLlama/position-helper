@@ -164,10 +164,11 @@
     });
   }
 
-  /* ============ portfolio math ============ */
-  function derive() {
-    var L = state.limits, rows = [], invested = 0;
-    state.holdings.forEach(function (h, idx) {
+   /* ============ portfolio math ============ */
+  function derive() { return evaluate({ holdings: state.holdings, cash: state.cash, limits: state.limits }); }
+  function evaluate(p) {
+    var L = Object.assign({}, DEFAULT_LIMITS, p.limits), rows = [], invested = 0;
+    (p.holdings || []).forEach(function (h, idx) {
       var t = (h.t || "").toUpperCase(), d = DATA && DATA.tickers[t];
       var ovr = +h.ovr > 0 ? +h.ovr : 0, price = ovr || (d ? d.close : 0), sh = +h.sh || 0, cost = +h.cost || 0;
       var fallback = !price;
@@ -176,7 +177,7 @@
       rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value,
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
-    var total = invested + (+state.cash || 0);
+    var total = invested + (+p.cash || 0);
     rows.forEach(function (r) { r.w = total ? r.value / total : 0; });
     var sectors = {};
     rows.forEach(function (r) { sectors[r.sector] = (sectors[r.sector] || 0) + r.w; });
@@ -1045,6 +1046,7 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
+  window.PositionHelper = { evaluate: evaluate };
   loadState();
   bindLimits();
   Promise.all([loadData(), loadFilings()]).then(function () {

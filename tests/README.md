@@ -74,6 +74,14 @@ python tests/fetch_filings_skips.test.py
 
 Standard library only, no network (the SEC calls are faked). It checks that a 404 from the SEC's company-facts endpoint, which is what funds and trusts such as SPY return, is reported as a skip with a reason, that any other HTTP error is still reported as FAILED, and that good companies are still written. It tests the reporting only. It does not check real SEC responses.
 
+## evaluate() tests
+
+```
+node tests/evaluate.test.cjs
+```
+
+Same setup and demo bundle, with the drift fixture. They pin the contract for `evaluate({ holdings, cash, limits })`, the pure function behind the planned before-and-after what-if: it must return what the Portfolio tab shows today (every Balance bar, the limit flags, the estimated volatility), leave the saved portfolio, the page and its own argument untouched, and get hand-worked what-if arithmetic right (trim NVDA to 200 shares: NVDA 25%, Technology 50%; add 100 XOM at $100 with $5,000 cash: XOM 8.70%). They fail until `evaluate()` exists in `docs/app.js` and is exposed as `window.PositionHelper.evaluate`. The test file's header lists the contract and the decisions left open.
+
 ## Short price history (recent IPOs such as ANT)
 
 ```
