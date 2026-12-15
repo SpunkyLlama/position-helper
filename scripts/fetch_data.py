@@ -40,7 +40,8 @@ BATCH = 20              # tickers per yfinance request
 BATCH_PAUSE = float(os.environ.get("BATCH_PAUSE", "3"))      # seconds between batches
 BACKOFF = float(os.environ.get("RATE_LIMIT_BACKOFF", "60"))  # seconds to wait before retrying a failed batch
 MAX_RETRIES = 3
-MIN_OBS = 60            # fewer observations than this -> no risk stats
+MIN_OBS = 60            # fewer observations than this -> short-history stats only (flagged)
+MIN_SHORT = 10          # fewer observations than this -> no risk stats at all
 MIN_COMMON = 120        # fewer shared return dates than this -> no correlation
 ADV_DAYS = 30           # trading days averaged for average daily volume (shares)
 
@@ -109,6 +110,7 @@ def yf_histories(tickers):
 
 
 # ------------------------------------------------------------------ demo ----
+    ipo = {"ANT": "2026-11-19"}  # demo tickers that listed recently: no prices before this date
 def demo_history(tickers):
     """Synthetic prices with a shared market factor. NOT real data."""
     rng = random.Random(7)
@@ -129,7 +131,7 @@ def demo_history(tickers):
         for i, day in enumerate(days):
             p *= math.exp(beta * market[i] + rng.gauss(0.0001, idio))
             rows.append([day.isoformat(), round(p, 4), round(p, 4), int(base_vol * math.exp(vrng.gauss(0, 0.35)))])
-        out[t] = rows
+                out[t] = [r for r in rows if r[0] >= ipo[t]] if t in ipo else rows
     return out
 
 
@@ -139,7 +141,14 @@ def log_returns(rows):
             if rows[i - 1][2] > 0 and rows[i][2] > 0]
 
 
-def risk_stats(rows):
+    w = rows[-(WINDOW + 1):]
+    if len(w) < MIN_SHORT:
+        return None
+    rets = [r for _, r in log_returns(w)]
+    vol = statistics.pstdev(rets) * math.sqrt(252)
+    if len(w) < MIN_OBS:
+        # Recent listing: volatility from the days there are, flagged. No 1-year return or drawdown.
+        return {"vol": round(vol, 4), "ddHigh": round(w[-1][2] / max(r[2] for r in w) - 1, 4), "n": len(w), "short": True}
     w = rows[-(WINDOW + 1):]
     if len(w) < MIN_OBS:
         return None
@@ -172,14 +181,15 @@ def pearson(a, b):
 
 
 def correlation(histories):
-    names = [t for t, rows in histories.items() if len(rows) >= MIN_OBS]
+        names = [t for t, rows in histories.items() if len(rows) >= MIN_SHORT]
     rets = {t: dict(log_returns(histories[t][-(WINDOW + 1):])) for t in names}
     m = [[None] * len(names) for _ in names]
     for i, a in enumerate(names):
         m[i][i] = 1.0
         for j in range(i + 1, len(names)):
             common = sorted(set(rets[a]) & set(rets[names[j]]))
-            if len(common) < MIN_COMMON:
+                        need = min(MIN_COMMON, len(rets[a]), len(rets[names[j]]))  # a short history uses every day it has
+            if len(common) < max(need, MIN_SHORT - 1):
                 continue
             c = pearson([rets[a][d] for d in common], [rets[names[j]][d] for d in common])
             m[i][j] = m[j][i] = None if c is None else round(c, 3)
