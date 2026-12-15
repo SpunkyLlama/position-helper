@@ -90,3 +90,11 @@ node tests/shorthist.test.cjs
 ```
 
 The Python test (standard library, made-up prices) checks that `fetch_data.py` gives a stock with 10 to 59 trading days a volatility flagged `short: true` with its day count, leaves out the 1-year drawdown and return for it, still gives it correlations, and starts the demo ANT at its 2026-11-19 IPO. The browser test patches ANT into the demo bundle and checks that the app names ANT's short window on the Portfolio and Decide tabs, and that a holding with no volatility is named as left out of the portfolio volatility estimate instead of dropped silently. Volatility from 16 days is noisy: read it as a rough figure.
+
+## Strategy and drift (step 2a)
+
+```
+node tests/strategy.test.cjs
+```
+
+Same setup and demo bundle, with the drift fixture. They pin the contract for step 2a of the strategy design: each holding can carry a role (core, growth, income, diversifier, speculative) and a target weight range, and `state.strategy` holds a horizon and sector target ranges. `evaluate()` reports each holding and each targeted sector as under, in or over its target, with one warning per drift, and the Balance panel and Decide tab show those warnings. Old saved state without a strategy must still load and save. Hand-worked cases: NVDA 40% against 5–15% is over, Technology 60% against 15–25% is over, a 10% weight at either edge of its range is in, and Health Care, not held, is under its 5–15% target. They fail until 2a is built. The test file's header lists the contract and the decisions left open. The editing UI and the CSV columns are 2b, not tested here.
