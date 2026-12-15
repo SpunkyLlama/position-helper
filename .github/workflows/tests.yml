@@ -46,4 +46,5 @@ jobs:
 
       # fetch_data.py's stats are standard library; the test makes up its own prices (no Yahoo).
       - name: Fetch data short-history test
+        if: ${{ !cancelled() }}
         run: python tests/fetch_data_short.test.py
