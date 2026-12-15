@@ -174,7 +174,7 @@
       var fallback = !price;
       var value = sh * (price || cost);
       invested += value;
-      rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value,
+      rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value, short: !!(d && d.short), n: d ? d.n : null,
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
     var total = invested + (+p.cash || 0);
@@ -285,6 +285,9 @@
     h += "<h3 style=\"margin-top:14px\">Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt>Estimated volatility (annual)</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs " + L.volBudget + "% budget" : "n/a") + "</dd>" +
       "<dt>Pairs over correlation limit</dt><dd class=\"" + (d.pairs.length ? "amb" : "") + "\">" + d.pairs.length + "</dd></dl>";
     if (d.assumed) h += "<p class=\"small-note\">Some pairs had no correlation data and were assumed at 0.5.</p>";
+    d.rows.forEach(function (r) {
+    if (r.short) h += "<p class=\"small-note\">" + esc(r.t) + "'s volatility is from " + r.n + " days of trading since it listed, so treat it as rough.</p>";
+    });
     var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule"; }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; });
     h += "<h3 style=\"margin-top:14px\">Limit flags</h3>";
     h += lim.length ? '<ul class="flags">' + lim.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
@@ -457,7 +460,7 @@
     var rows = [["Position value", usd(s.value), ""], ["Cost basis", usd(s.basis), ""], ["Gain or loss", usd(s.plUsd) + " (" + sgn(s.pl) + ")", cls],
       ["Gain needed to break even", s.price ? sgn(s.breakeven) : "n/a", s.breakeven > 0 ? "neg" : "pos"], ["Weight in portfolio", pct(s.weight) + " of " + state.limits.maxStock + "% max", s.weight > s.maxw ? "amb" : ""],
       ["Sector", s.sector + (c.d.sectors[s.sector] ? " (" + pct(c.d.sectors[s.sector]) + ")" : ""), ""],
-      ["1y volatility", h.vol != null ? pct(h.vol, 0) : "n/a", ""], ["1y max drawdown", h.maxdd != null ? pct(h.maxdd, 0) : "n/a", h.maxdd != null && -h.maxdd > state.limits.ddBudget / 100 ? "amb" : ""],
+      [h.short ? "Volatility (" + h.n + " days since listing)" : "1y volatility", h.vol != null ? pct(h.vol, 0) : "n/a", ""], ["1y max drawdown", h.maxdd != null ? pct(h.maxdd, 0) : "n/a", h.maxdd != null && -h.maxdd > state.limits.ddBudget / 100 ? "amb" : ""],
       ["Holding period", s.days == null ? "add acquired date" : s.days + " days" + (s.days >= 365 ? " (long-term)" : " (short-term)"), ""]];
     if (h.fallback) rows.unshift(["Price", "none: using cost", "amb"]);
     $("stats").innerHTML = rows.map(function (r) { return "<dt>" + r[0] + '</dt><dd class="' + r[2] + '">' + esc(r[1]) + "</dd>"; }).join("");
