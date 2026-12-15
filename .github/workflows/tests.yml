@@ -25,12 +25,17 @@ jobs:
 
       # The repo has no package.json. The browser tests need Playwright only.
       - name: Install Playwright and Chromium
+        id: install
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
 
+      # Every test step below runs even when an earlier test step fails, so one run shows every failure.
+      # The job still fails if any of them fails. Browser tests need the install to have worked.
+
       # Every browser test file runs, so a new tests/*.test.cjs is picked up with no edit here.
       - name: Browser tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           status=0
           for f in tests/*.test.cjs; do
@@ -42,6 +47,7 @@ jobs:
 
       # fetch_filings.py uses only the standard library, and the test fakes the SEC calls.
       - name: Filings script test
+        if: ${{ !cancelled() }}
         run: python tests/fetch_filings_skips.test.py
 
       # fetch_data.py's stats are standard library; the test makes up its own prices (no Yahoo).
