@@ -77,6 +77,16 @@ async function fresh(browser, base, shape) {
     const stats = await page.textContent("#stats");
     check("short: Decide labels ANT's vol as short-window, not 1y", !/1y volatility/i.test(stats) && /(since|days)/i.test(stats), stats.slice(0, 300));
     check("short: Decide shows ANT drawdown as n/a", /max drawdown\s*n\/a/i.test(stats), stats.slice(0, 300));
+    // 5. What-if notes on ANT: the fan, the target scenario and the slider name the 16-day window, not "the past year".
+    const fanNote = await page.textContent("#wi-fan"), scen = await page.textContent("#wi-scen"), vmOut = await page.textContent("#wi-vm-out");
+    check("short: fan note names ANT's 16 days, not the past year", !/past year/i.test(fanNote) && /ANT's 16 days since listing/.test(fanNote), fanNote.slice(-400));
+    check("short: scenario note names ANT's 16 days, not the past year", !/past year/i.test(scen) && /ANT's 16 days since listing/.test(scen), scen.slice(-400));
+    check("short: volatility slider says the 16-day figure", vmOut === "100% of the 16-day figure", vmOut);
+    // 6. Guard: a full-history holding keeps the "past year's" wording.
+    await page.selectOption("#pick", { label: await page.$$eval("#pick option", (os) => os.map((o) => o.textContent).find((t) => /AAPL/.test(t))) });
+    const fanA = await page.textContent("#wi-fan"), vmA = await page.textContent("#wi-vm-out");
+    check("short: AAPL fan note still says the past year's volatility", /the past year's \d+% volatility/.test(fanA) && !/since listing/.test(fanA), fanA.slice(-400));
+    check("short: AAPL slider still says the past year's", vmA === "100% of the past year's", vmA);
     check("short: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
   }

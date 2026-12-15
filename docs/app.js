@@ -520,9 +520,11 @@
     return '<div class="chart">' + svg + '</div><div class="table-scroll"><table id="' + o.tid + '"><thead><tr><th>Horizon</th><th class="num">Low (−' + z.toFixed(1) + 'σ)</th><th class="num">Median</th><th class="num">High (+' + z.toFixed(1) + 'σ)</th><th class="num">Chance ' + (ab2 ? "≥" : "≤") + " " + usd2(T) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>" +
       '<p class="small-note" style="margin-top:6px">Shaded band: about ' + Math.round(erf(z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with " + o.volText + " × " + vm + "% and a median " + (dr ? "moving at the " + sgn(dr / 100, 0) + " a year you assumed" : "at today's level (no drift)") + (sh ? ". Small figures are the value of your " + +sh.toFixed(4) + " shares" : "") + ". No dividends. Past volatility understates a crash, and a drift is your assumption, not an estimate. This describes a range. It does not predict a price.</p>";
   }
+  /* Where a holding's volatility figure comes from, for the notes: a year of prices, or only the days since a recent listing. */
+  function volFrom(h, vol) { return h.short ? pct(vol, 0) + " volatility from " + esc(h.t) + "'s " + h.n + " days since listing" : "the past year's " + pct(vol, 0) + " volatility"; }
   function fanHtml(c) {
     var P = c.s.price, vol = c.h.vol;
-    return fanBuild({ P: P, vol: vol, vm: wi.vm, dr: wi.dr, z: wi.z, T: wiTarget(P), sh: c.s.shares, name: c.s.ticker, volText: "the past year's " + (vol != null ? pct(vol, 0) : "") + " volatility", tid: "wi-fan-table" });
+    return fanBuild({ P: P, vol: vol, vm: wi.vm, dr: wi.dr, z: wi.z, T: wiTarget(P), sh: c.s.shares, name: c.s.ticker, volText: vol != null ? volFrom(c.h, vol) : "", tid: "wi-fan-table" });
   }
   function scenarioHtml(c) {
     var P = c.s.price, sh = c.s.shares, basis = c.s.basis, vol = c.h.vol, T = wiTarget(P), sd = vol != null ? vol * (wi.vm / 100) * Math.sqrt(wi.months / 12) : null, mM = wiMu() * (wi.months / 12);
@@ -540,7 +542,7 @@
     if (sd == null) return h + '<p class="small-note" style="margin-top:8px">No volatility for ' + esc(c.s.ticker) + " in the loaded data, so no range or probability. The target row still works.</p>";
     var pUp = 1 - normCdf((Math.log(T / P) - mM) / sd), above = T >= P;
     return h + '<p style="margin-top:10px">Under this model the chance of ending <strong>' + (above ? "at or above" : "at or below") + " " + usd2(T) + "</strong> after " + wi.months + " month" + (wi.months > 1 ? "s" : "") + " is about <strong>" + pct(above ? pUp : 1 - pUp, 0) + "</strong>.</p>" +
-      '<p class="small-note" style="margin-top:6px">The band covers about ' + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with the past year's " + pct(vol, 0) + " volatility" + (wi.vm !== 100 ? " × " + wi.vm + "%" : "") + ", a median " + (wi.dr ? "moving at the " + sgn(wi.dr / 100, 0) + " a year you assumed" : "at today's price, no drift") + " and no dividends. Past volatility understates a crash. This describes a range. It does not predict a price.</p>";
+      '<p class="small-note" style="margin-top:6px">The band covers about ' + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with " + volFrom(c.h, vol) + (wi.vm !== 100 ? " × " + wi.vm + "%" : "") + ", a median " + (wi.dr ? "moving at the " + sgn(wi.dr / 100, 0) + " a year you assumed" : "at today's price, no drift") + " and no dividends. Past volatility understates a crash. This describes a range. It does not predict a price.</p>";
   }
   /* Chance the price touches a level at any time within t years (reflection principle, continuous monitoring, same
      lognormal model and assumed drift as the fan). Daily closes can only touch less often, so this is an upper estimate. */
@@ -655,7 +657,7 @@
     $("wi-chg-out").textContent = usd2(T) + " (" + sgn(T / P - 1, 0) + " vs today)";
     $("wi-mo-out").textContent = wi.months + (wi.months > 1 ? " months" : " month");
     $("wi-z-out").textContent = "±" + wi.z.toFixed(1) + "σ (about " + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes)";
-    $("wi-vm-out").textContent = wi.vm + "% of the past year's"; $("wi-dr-out").textContent = (wi.dr > 0 ? "+" : "") + wi.dr + "% a year" + (wi.dr ? "" : " (none)"); $("wi-fan").innerHTML = fanHtml(c); $("wi-lad-out").innerHTML = ladderOutHtml(c); $("wi-scen").innerHTML = scenarioHtml(c); $("wi-addout").innerHTML = addHtml(c);
+    $("wi-vm-out").textContent = wi.vm + "% of " + (c.h.short ? "the " + c.h.n + "-day figure" : "the past year's"); $("wi-dr-out").textContent = (wi.dr > 0 ? "+" : "") + wi.dr + "% a year" + (wi.dr ? "" : " (none)"); $("wi-fan").innerHTML = fanHtml(c); $("wi-lad-out").innerHTML = ladderOutHtml(c); $("wi-scen").innerHTML = scenarioHtml(c); $("wi-addout").innerHTML = addHtml(c);
   }
   function renderWhatIf(c) {
     var el = $("whatif-panel"), P = c.s.price;
