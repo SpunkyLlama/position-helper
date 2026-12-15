@@ -121,6 +121,7 @@ def demo_history(tickers):
     market = [rng.gauss(0.0004, 0.010) for _ in days]
     vrng = random.Random(11)  # volume has its own generator so prices stay identical to earlier demo bundles
     out = {}
+    ipo = {"ANT": "2026-11-19"}  # demo tickers that listed recently: no prices before this date
     for t in tickers:
         beta = rng.uniform(0.2, 1.5)
         idio = rng.uniform(0.006, 0.020)
@@ -129,7 +130,7 @@ def demo_history(tickers):
         for i, day in enumerate(days):
             p *= math.exp(beta * market[i] + rng.gauss(0.0001, idio))
             rows.append([day.isoformat(), round(p, 4), round(p, 4), int(base_vol * math.exp(vrng.gauss(0, 0.35)))])
-        out[t] = rows
+        out[t] = [r for r in rows if r[0] >= ipo[t]] if t in ipo else rows
     return out
 
 
@@ -141,10 +142,13 @@ def log_returns(rows):
 
 def risk_stats(rows):
     w = rows[-(WINDOW + 1):]
-    if len(w) < MIN_OBS:
+    if len(w) < MIN_SHORT:
         return None
     rets = [r for _, r in log_returns(w)]
     vol = statistics.pstdev(rets) * math.sqrt(252)
+    if len(w) < MIN_OBS:
+        # Recent listing: volatility from the days there are, flagged. No 1-year return or drawdown.
+        return {"vol": round(vol, 4), "ddHigh": round(w[-1][2] / max(r[2] for r in w) - 1, 4), "n": len(w), "short": True}
     peak, maxdd = w[0][2], 0.0
     for row in w:
         adj = row[2]
@@ -172,14 +176,15 @@ def pearson(a, b):
 
 
 def correlation(histories):
-    names = [t for t, rows in histories.items() if len(rows) >= MIN_OBS]
+    names = [t for t, rows in histories.items() if len(rows) >= MIN_SHORT]
     rets = {t: dict(log_returns(histories[t][-(WINDOW + 1):])) for t in names}
     m = [[None] * len(names) for _ in names]
     for i, a in enumerate(names):
         m[i][i] = 1.0
         for j in range(i + 1, len(names)):
             common = sorted(set(rets[a]) & set(rets[names[j]]))
-            if len(common) < MIN_COMMON:
+            need = min(MIN_COMMON, len(rets[a]), len(rets[names[j]]))  # a short history uses every day it has
+            if len(common) < max(need, MIN_SHORT - 1):
                 continue
             c = pearson([rets[a][d] for d in common], [rets[names[j]][d] for d in common])
             m[i][j] = m[j][i] = None if c is None else round(c, 3)
