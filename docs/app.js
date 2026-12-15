@@ -6,7 +6,9 @@
 
   /* ============ state ============ */
   var DEFAULT_LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 };
-  var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [] };
+  var ROLES = ["core", "growth", "income", "diversifier", "speculative"];
+  function defaultStrategy() { return { horizon: null, sectorTargets: {} }; }
+  var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [], strategy: defaultStrategy() };
   var DATA = null, CORR = null, CIDX = {}, HIST = {}, FIL = null;
   var memStore = {};
 
@@ -15,8 +17,15 @@
   function loadState() {
     try {
       var s = JSON.parse(lsGet(KEY) || "null");
-      if (s && Array.isArray(s.holdings)) { state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; }
+      if (s && Array.isArray(s.holdings)) { state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; state.strategy = readStrategy(s.strategy); }
     } catch (e) { /* ignore corrupt state */ }
+  }
+  function readStrategy(x) {
+    var out = defaultStrategy();
+    if (!x || typeof x !== "object") return out;
+    if (x.horizon === "short" || x.horizon === "long") out.horizon = x.horizon;
+    if (x.sectorTargets && typeof x.sectorTargets === "object") out.sectorTargets = x.sectorTargets;
+    return out;
   }
   function saveState() { lsSet(KEY, JSON.stringify(state)); }
 
@@ -165,7 +174,20 @@
   }
 
    /* ============ portfolio math ============ */
-  function derive() { return evaluate({ holdings: state.holdings, cash: state.cash, limits: state.limits }); }
+  function derive() { return evaluate({ holdings: state.holdings, cash: state.cash, limits: state.limits, strategy: state.strategy }); }
+  /* Target ends are percent; blank or not a number means no end. Reversed ends (20-10) are swapped. */
+  function tgtNum(v) { if (v == null || String(v).trim() === "") return null; var n = +v; return isFinite(n) ? n : null; }
+  function tgtRange(lo, hi) { lo = tgtNum(lo); hi = tgtNum(hi); if (lo != null && hi != null && lo > hi) { var x = lo; lo = hi; hi = x; } return { lo: lo, hi: hi }; }
+  /* w is a fraction (0.4). Both ends are inside the range; the epsilon keeps a weight on an edge "in". */
+  function drift(w, g) {
+    if (g.lo == null && g.hi == null) return null;
+    var x = w * 100, e = 1e-6;
+    if (g.lo != null && x < g.lo - e) return "under";
+    if (g.hi != null && x > g.hi + e) return "over";
+    return "in";
+  }
+  function tgtText(g) { return g.lo != null && g.hi != null ? g.lo + "\u2013" + g.hi + "% target" : g.lo != null ? g.lo + "% minimum target" : g.hi + "% maximum target"; }
+  function driftMsg(name, w, d, g) { return name + " is " + pct(w) + " of the portfolio, " + (d === "under" ? "under" : "over") + " your " + tgtText(g) + "."; }
   function evaluate(p) {
     var L = Object.assign({}, DEFAULT_LIMITS, p.limits), rows = [], invested = 0;
     (p.holdings || []).forEach(function (h, idx) {
@@ -175,10 +197,11 @@
       var value = sh * (price || cost);
       invested += value;
       rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value, short: !!(d && d.short), n: d ? d.n : null,
+        role: ROLES.indexOf(String(h.role || "").trim().toLowerCase()) >= 0 ? String(h.role).trim().toLowerCase() : null, tgt: tgtRange(h.tgtLo, h.tgtHi),
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
     var total = invested + (+p.cash || 0);
-    rows.forEach(function (r) { r.w = total ? r.value / total : 0; });
+    rows.forEach(function (r) { r.w = total ? r.value / total : 0; r.drift = drift(r.w, r.tgt); });
     var sectors = {};
     rows.forEach(function (r) { sectors[r.sector] = (sectors[r.sector] || 0) + r.w; });
     var assumed = false;
@@ -190,6 +213,14 @@
     });
     Object.keys(sectors).forEach(function (s) {
       if (s !== "Unknown" && sectors[s] > L.maxSector / 100) flags.push({ lvl: "bad", k: "sector", s: s, msg: s + " is " + pct(sectors[s]) + " of the portfolio, over your " + L.maxSector + "% sector limit." });
+    });
+    rows.forEach(function (r) { if (r.drift === "under" || r.drift === "over") flags.push({ lvl: "warn", k: "drift", t: r.t, msg: driftMsg(r.t, r.w, r.drift, r.tgt) }); });
+    var st = p.strategy || {}, targets = st.sectorTargets || {}, sectorDrift = {};
+    Object.keys(targets).forEach(function (s) {
+      var a = Array.isArray(targets[s]) ? targets[s] : [], g = tgtRange(a[0], a[1]), w = sectors[s] || 0, d = drift(w, g);
+      if (d == null) return;
+      sectorDrift[s] = d;
+      if (d !== "in") flags.push({ lvl: "warn", k: "drift", s: s, msg: driftMsg(s, w, d, g) });
     });
     var pairs = [];
     for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) {
@@ -204,7 +235,7 @@
       co.flags.forEach(function (f) { flags.push({ lvl: f.lvl === "info" ? "info" : "warn", k: "filing", t: r.t, msg: r.t + ": " + f.msg }); });
     });
     rows.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
-    return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs };
+    return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift };
   }
   /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
   function stressRho(r, stress) { return r + (stress || 0) * (1 - r); }
