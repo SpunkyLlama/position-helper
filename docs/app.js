@@ -287,6 +287,7 @@
     if (d.assumed) h += "<p class=\"small-note\">Some pairs had no correlation data and were assumed at 0.5.</p>";
     d.rows.forEach(function (r) {
     if (r.short) h += "<p class=\"small-note\">" + esc(r.t) + "'s volatility is from " + r.n + " days of trading since it listed, so treat it as rough.</p>";
+    if ( CONDITION ) h += "<p class=\"small-note\">" + esc(r.t) + " TEXT</p>";
     });
     var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule"; }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; });
     h += "<h3 style=\"margin-top:14px\">Limit flags</h3>";
