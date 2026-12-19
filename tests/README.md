@@ -106,3 +106,11 @@ node tests/strategy2b.test.cjs
 ```
 
 Same setup, with the drift fixture. Checks the Role and Target columns in the Holdings table (after Weight, so the volume and weight columns keep their places and still update), the Strategy panel (horizon, and sector targets picked from the data's sector names, never "Unknown" or one already targeted), and the CSV: export adds `role,target_min,target_max`, an old CSV still imports, a role that is not one of the five is left blank and counted in the toast, and an export of an import gives the same file. Sector targets and the horizon are not in the holdings CSV. Each section runs on its own, so one missing control fails its section by name rather than stopping the run.
+
+## Concentration: effective N and clusters (step 3a)
+
+```
+node tests/clusters.test.cjs
+```
+
+Same setup, with the drift fixture. Hand-worked: the effective number of positions is 1 / (0.4² + 6 × 0.1²) = 4.55, and stays 4.55 with $100,000 of cash because it counts holdings only; seven equal holdings give 7.00 and one holding 1.00. For clusters the test serves the demo bundle with three correlations raised (AAPL–MSFT 0.90, MSFT–NVDA 0.85, GOOGL–META 0.90; every other pair of the seven is 0.50 or below in the demo), giving NVDA + AAPL + MSFT at 60% (AAPL joins NVDA only through MSFT) and GOOGL + META at 20%. A link needs a correlation above the max pair correlation, as the pair flag does, so at 0.85 MSFT–NVDA no longer links. It also checks the dashed target bands on the Balance bars, the 0% bar for a targeted sector you do not hold, and that a cluster's flag shows on each member's Decide tab. The cluster flag's wording is matched in full: a `[^.]*` pattern would stop at the decimal point in "over 0.8".
