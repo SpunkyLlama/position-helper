@@ -6,7 +6,9 @@
 
   /* ============ state ============ */
   var DEFAULT_LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 };
-  var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [] };
+  var ROLES = ["core", "growth", "income", "diversifier", "speculative"];
+  function defaultStrategy() { return { horizon: null, sectorTargets: {} }; }
+  var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [], strategy: defaultStrategy() };
   var DATA = null, CORR = null, CIDX = {}, HIST = {}, FIL = null;
   var memStore = {};
 
@@ -15,8 +17,15 @@
   function loadState() {
     try {
       var s = JSON.parse(lsGet(KEY) || "null");
-      if (s && Array.isArray(s.holdings)) { state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; }
+      if (s && Array.isArray(s.holdings)) { state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; state.strategy = readStrategy(s.strategy); }
     } catch (e) { /* ignore corrupt state */ }
+  }
+  function readStrategy(x) {
+    var out = defaultStrategy();
+    if (!x || typeof x !== "object") return out;
+    if (x.horizon === "short" || x.horizon === "long") out.horizon = x.horizon;
+    if (x.sectorTargets && typeof x.sectorTargets === "object" && !Array.isArray(x.sectorTargets)) out.sectorTargets = x.sectorTargets;
+    return out;
   }
   function saveState() { lsSet(KEY, JSON.stringify(state)); }
 
@@ -165,7 +174,25 @@
   }
 
    /* ============ portfolio math ============ */
-  function derive() { return evaluate({ holdings: state.holdings, cash: state.cash, limits: state.limits }); }
+  function derive() { return evaluate({ holdings: state.holdings, cash: state.cash, limits: state.limits, strategy: state.strategy }); }
+  /* Target ends are percent; blank or not a number means no end; an end below 0 or above 100 is read as 0 or 100.
+     Reversed ends (20-10) are swapped. */
+  function tgtNum(v) { if (v == null || String(v).trim() === "") return null; var n = +v; return isFinite(n) ? clamp(n, 0, 100) : null; }
+  /* Sector names compare without case or extra spaces: "health  care " matches "Health Care". */
+  function secKey(s) { return String(s).trim().replace(/\s+/g, " ").toLowerCase(); }
+  function tgtRange(lo, hi) { lo = tgtNum(lo); hi = tgtNum(hi); if (lo != null && hi != null && lo > hi) { var x = lo; lo = hi; hi = x; } return { lo: lo, hi: hi }; }
+  /* w is a fraction (0.4). Both ends are inside the range; the epsilon keeps a weight on an edge "in". */
+  function drift(w, g) {
+    if (g.lo == null && g.hi == null) return null;
+    var x = w * 100, e = 1e-6;
+    if (g.lo != null && x < g.lo - e) return "under";
+    if (g.hi != null && x > g.hi + e) return "over";
+    return "in";
+  }
+  function tgtText(g) { return g.lo != null && g.hi != null ? g.lo + "\u2013" + g.hi + "% target" : g.lo != null ? g.lo + "% minimum target" : g.hi + "% maximum target"; }
+  /* Flags about your own targets, not your limits: drift, and a sector target whose name matches no sector. */
+  function isTargetFlag(f) { return f.k === "drift" || f.k === "sectorname"; }
+  function driftMsg(name, w, d, g) { return name + " is " + pct(w) + " of the portfolio, " + (d === "under" ? "under" : "over") + " your " + tgtText(g) + "."; }
   function evaluate(p) {
     var L = Object.assign({}, DEFAULT_LIMITS, p.limits), rows = [], invested = 0;
     (p.holdings || []).forEach(function (h, idx) {
@@ -175,10 +202,11 @@
       var value = sh * (price || cost);
       invested += value;
       rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value, short: !!(d && d.short), n: d ? d.n : null,
+        role: ROLES.indexOf(String(h.role || "").trim().toLowerCase()) >= 0 ? String(h.role).trim().toLowerCase() : null, tgt: tgtRange(h.tgtLo, h.tgtHi),
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
     var total = invested + (+p.cash || 0);
-    rows.forEach(function (r) { r.w = total ? r.value / total : 0; });
+    rows.forEach(function (r) { r.w = total ? r.value / total : 0; r.drift = drift(r.w, r.tgt); });
     var sectors = {};
     rows.forEach(function (r) { sectors[r.sector] = (sectors[r.sector] || 0) + r.w; });
     var assumed = false;
@@ -190,6 +218,25 @@
     });
     Object.keys(sectors).forEach(function (s) {
       if (s !== "Unknown" && sectors[s] > L.maxSector / 100) flags.push({ lvl: "bad", k: "sector", s: s, msg: s + " is " + pct(sectors[s]) + " of the portfolio, over your " + L.maxSector + "% sector limit." });
+    });
+    rows.forEach(function (r) { if (r.drift === "under" || r.drift === "over") flags.push({ lvl: "warn", k: "drift", t: r.t, msg: driftMsg(r.t, r.w, r.drift, r.tgt) }); });
+    var st = p.strategy || {}, targets = st.sectorTargets || {}, sectorDrift = {}, known = {};
+    // Sector names a target can match: the ones held, then every one in the price data. "Unknown" is not a sector.
+    Object.keys(sectors).concat(DATA ? Object.keys(DATA.tickers).map(function (t) { return DATA.tickers[t].sector; }) : []).forEach(function (s) {
+      if (s && s !== "Unknown" && !(secKey(s) in known)) known[secKey(s)] = s;
+    });
+    Object.keys(targets).forEach(function (name) {
+      var s = known[secKey(name)];
+      if (!s) {
+        // Without price data no unheld sector is known, so say nothing rather than call every target a typo.
+        if (DATA) flags.push({ lvl: "info", k: "sectorname", s: name, msg: "Your sector target \"" + name + "\" matches no sector in the price data, so it is not checked. Use a name from the By sector list, such as Technology." });
+        return;
+      }
+      if (s in sectorDrift) return; // the same sector targeted twice ("Technology" and "technology"): the first one counts
+      var a = Array.isArray(targets[name]) ? targets[name] : [], g = tgtRange(a[0], a[1]), w = sectors[s] || 0, d = drift(w, g);
+      if (d == null) return;
+      sectorDrift[s] = d;
+      if (d !== "in") flags.push({ lvl: "warn", k: "drift", s: s, msg: driftMsg(s, w, d, g) });
     });
     var pairs = [];
     for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) {
@@ -204,7 +251,7 @@
       co.flags.forEach(function (f) { flags.push({ lvl: f.lvl === "info" ? "info" : "warn", k: "filing", t: r.t, msg: r.t + ": " + f.msg }); });
     });
     rows.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
-    return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs };
+    return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift };
   }
   /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
   function stressRho(r, stress) { return r + (stress || 0) * (1 - r); }
@@ -289,9 +336,10 @@
       if (r.short) h += "<p class=\"small-note\">" + esc(r.t) + "'s volatility is from " + r.n + " days of trading since it listed, so treat it as rough.</p>";
       if (r.w > 0 && r.vol == null) h += "<p class=\"small-note\">" + esc(r.t) + " is left out of the portfolio volatility estimate (no volatility figure yet).</p>";
     });
-    var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule"; }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; });
+    var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule" && !isTargetFlag(f); }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; }), tg = d.flags.filter(isTargetFlag);
     h += "<h3 style=\"margin-top:14px\">Limit flags</h3>";
     h += lim.length ? '<ul class="flags">' + lim.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
+    if (tg.length) h += "<h3 style=\"margin-top:14px\">Against your targets</h3><ul class=\"flags\">" + tg.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     if (fl.length) h += "<h3 style=\"margin-top:14px\">From filings and your thesis rules</h3><ul class=\"flags\">" + fl.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     el.innerHTML = h;
   }
@@ -391,7 +439,7 @@
   var L = {
     L_hold: { kind: "hold", title: "Hold. No action.", text: "The thesis stands and there is no trigger to act on.", facts: function (c) {
       var f = ["Next check: thesis metrics at the next quarterly filing; size and valuation monthly."];
-      c.d.flags.filter(function (x) { return x.t === c.s.ticker || x.t2 === c.s.ticker; }).forEach(function (x) { f.push("Balance flag: " + x.msg); });
+      c.d.flags.filter(function (x) { return x.t === c.s.ticker || x.t2 === c.s.ticker; }).forEach(function (x) { f.push((isTargetFlag(x) ? "Target: " : "Balance flag: ") + x.msg); });
       return f; } },
     L_write: { kind: "wait", title: "Wait. Write the thesis first.", text: "Without a falsifiable thesis, a buy or a sell is a reaction to price.", facts: function () {
       return ["Write the thesis as one sentence you could prove wrong.", "Pick 2 or 3 metrics from the filings, each with a direction and a level where you would change your mind.", "Come back to the tree with those written down."]; } },
@@ -448,8 +496,8 @@
     renderPick();
     var c = ctxFor(), walk = $("walk");
     if (!c) { walk.innerHTML = '<p class="empty">Add a holding on the Portfolio tab first.</p>'; $("stats").innerHTML = ""; $("chart").innerHTML = ""; $("autoflags").innerHTML = ""; $("whatif-panel").innerHTML = ""; $("dstats-panel").innerHTML = ""; return; }
-    var mine = c.d.flags.filter(function (x) { return (x.k !== "filing") && (x.t === c.s.ticker || x.t2 === c.s.ticker || (x.k === "sector" && x.s === c.s.sector) || x.k === "vol"); });
-    var hasRule = mine.some(function (x) { return x.k === "rule"; }), hasBal = mine.some(function (x) { return x.k !== "rule" && x.k !== "dd" && x.k !== "nodata"; });
+    var mine = c.d.flags.filter(function (x) { return (x.k !== "filing") && (x.t === c.s.ticker || x.t2 === c.s.ticker || ((x.k === "sector" || x.k === "drift") && x.s && x.s === c.s.sector) || x.k === "vol"); });
+    var hasRule = mine.some(function (x) { return x.k === "rule"; }), hasBal = mine.some(function (x) { return x.k !== "rule" && x.k !== "dd" && x.k !== "nodata" && !isTargetFlag(x); });
     $("autoflags").innerHTML = mine.length ? '<ul class="flags" style="margin-top:12px">' + mine.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + '</ul><div class="row-actions" style="margin-top:10px">' +
       (hasRule ? '<button class="btn ghost small" type="button" id="go-thesis">Start from the thesis branch</button>' : "") + (hasBal ? '<button class="btn ghost small" type="button" id="go-balance">Start from the balance branch</button>' : "") + "</div>" : "";
     var gb = $("go-balance"); if (gb) gb.addEventListener("click", function () { path = [{ q: T.start.q, a: "A balance limit is breached", from: "start" }]; current = "balance"; renderWalk(); });
