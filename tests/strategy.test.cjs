@@ -13,7 +13,8 @@
        tgtHi  highest target weight, in percent, or blank
      state.strategy = { horizon, sectorTargets }
        horizon        "short" | "long" | null (null = not chosen yet; no default assumes a user's setup)
-       sectorTargets  { "Technology": [15, 25], ... }, percent, both ends given
+       sectorTargets  { "Technology": [15, 25], ... }, percent, both ends given. Saved as anything but a
+                      plain object (an array, a string), it loads as {}.
      window.PositionHelper.evaluate({ holdings, cash, limits, strategy })
        strategy is optional. Missing means { horizon: null, sectorTargets: {} }.
        returns everything it returns today, plus:
@@ -207,6 +208,20 @@ async function saveViaCash(page, v) {
     check("saved strategy: a save keeps NVDA's role and target", nv.role === "core" && nv.tgtLo === "5" && nv.tgtHi === "15", JSON.stringify(nv));
     check("saved strategy: a save keeps the strategy", JSON.stringify(saved.strategy) === JSON.stringify(STRATEGY), "got " + JSON.stringify(saved.strategy));
     check("saved strategy: no page errors", page.errs.length === 0, page.errs.join("; "));
+    await page.context().close();
+  }
+
+  // 8. Saved sectorTargets that is an array, not an object (typeof [] is "object" too). It must not be read
+  //    as sectors named "0", "1"...; it loads as {} and the next save writes {} back. The horizon is kept.
+  {
+    const bad = { holdings: fixtureHoldings(), cash: 0, limits: LIMITS, pick: "", hidden: [], strategy: { horizon: "long", sectorTargets: [[15, 25]] } };
+    const page = await open(browser, base, bad);
+    await page.waitForSelector("#balance .bars");
+    const txt = await page.textContent("#balance");
+    check("array targets: no drift text on the Balance panel", !/target/i.test(txt), txt.slice(0, 300));
+    const saved = await saveViaCash(page, 1000);
+    check("array targets: saved as { horizon: \"long\", sectorTargets: {} }", JSON.stringify(saved.strategy) === JSON.stringify({ horizon: "long", sectorTargets: {} }), "got " + JSON.stringify(saved.strategy));
+    check("array targets: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
   }
 
