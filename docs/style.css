@@ -132,3 +132,17 @@ select[data-f="role"] { min-width: 132px; }
 .fields.lad-row { display: grid; grid-template-columns: 90px 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 6px; }
 #wi-lad-add { margin-top: 6px; }
 @media (max-width: 560px) { .fields.lad-row { grid-template-columns: 1fr 1fr; } }
+
+/* "?" icons and their popover. The button is a 24px target; the visible circle is drawn by ::before. */
+.lbl { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.lbl.for-check { margin-top: 10px; } .lbl > label.check { margin-top: 0; }
+.slider-row .lbl > label { flex: 1; }
+.tip { flex: none; width: 24px; height: 24px; padding: 0; margin: -4px 0; border: 0; background: none; cursor: help; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; color: var(--muted); }
+.tip::before { content: "?"; width: 15px; height: 15px; border: 1.5px solid currentColor; border-radius: 50%; font: 700 10px/15px var(--f-body); text-align: center; }
+.tip:hover, .tip[aria-expanded="true"] { color: var(--accent); }
+.tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 50%; }
+#tip-pop { position: fixed; z-index: 60; max-width: min(340px, calc(100vw - 16px)); padding: 10px 12px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); font-size: 13px; line-height: 1.45; }
+#tip-pop p { margin: 6px 0 0; } #tip-pop strong { font-size: 14px; }
+.gloss { margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px 20px; }
+.gloss dt { font-weight: 700; color: var(--ink); } .gloss dd { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
+#glossary summary { cursor: pointer; font-weight: 700; }

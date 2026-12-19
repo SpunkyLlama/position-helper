@@ -122,3 +122,11 @@ node tests/margin.test.cjs
 ```
 
 The design doc's worked example, built from five holdings of 200 shares at a typed $100 (AAPL and MSFT are Technology): holdings $100,000, loan $50,000, maintenance 30%, tech $40,000 gives equity $50,000, leverage 2.0, cushion $20,000, tech 80% of equity, a market drop to a call of 1 − 50,000 / (0.7 × 100,000) = 28.6% and a tech-only drop of 71.4%. The user's decisions are pinned: every weight is a share of equity when there is a loan ("equity everywhere"; AAPL is 40%, and the warnings say "of your equity"), maintenance defaults to 30%, and a margin-funded buy is checked against Reg T's 50%. Also: no loan changes nothing, cash offsets the loan (42.9% with $10,000 of cash), IRA rows are left out of the call math (a call now when AAPL and MSFT are in an IRA), a loan larger than everything falls back to holdings + cash, beta is checked against the bundle's own correlations and volatilities, the funding boxes exclude each other, and the Portfolio what if shows equity falling 20% on a 10% market fall and a margin call at −30%.
+
+## Definition icons
+
+```
+node tests/tips.test.cjs
+```
+
+Checks that every `data-tip` names an entry in `window.PositionHelper.glossary` and every entry is used, that each tagged label gets its own icon and none sits inside a `<label>`, and that the Balance text is unchanged (the glyph is CSS). It checks the popover on hover, on moving onto it, on keyboard focus, with Escape, pinned by a click, and on a phone screen. The worked examples are recomputed with `evaluate()` (28.6%, 42.9%, 71.4%, $20,000, 2.00×, 4.55, 45.5%), so a change to the math that leaves an example stale fails here.
