@@ -24,7 +24,7 @@
     var out = defaultStrategy();
     if (!x || typeof x !== "object") return out;
     if (x.horizon === "short" || x.horizon === "long") out.horizon = x.horizon;
-    if (x.sectorTargets && typeof x.sectorTargets === "object") out.sectorTargets = x.sectorTargets;
+    if (x.sectorTargets && typeof x.sectorTargets === "object" && !Array.isArray(x.sectorTargets)) out.sectorTargets = x.sectorTargets;
     return out;
   }
   function saveState() { lsSet(KEY, JSON.stringify(state)); }
