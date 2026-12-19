@@ -145,7 +145,7 @@ async function section(name, fn) {
     const page = await open(browser, base, { patch: true, saved: { holdings, cash: 0, limits: LIMITS, pick: "", hidden: [], strategy } });
     await page.waitForSelector("#balance .bars");
     const txt = await page.textContent("#balance");
-    check("Balance: effective number of positions 4.55 of 7", /Effective number of positions\s*4\.55 of 7/.test(txt), txt.slice(0, 600));
+    check("Balance: effective number of positions 4.55 of 7", /Acts like this many equal holdings\s*4\.55 of 7/.test(txt), txt.slice(0, 600));
     // The flag's own words, not the "Groups that move together" summary (which also names 60.0%). [^.] would stop
     // at the decimal point in "over 0.8", so the pattern spells the sentence out.
     const FLAG = /NVDA, AAPL, MSFT move together \(linked by correlations over 0\.8\) and add up to 60\.0% of the portfolio, over your 10% per-stock limit/;

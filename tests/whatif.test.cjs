@@ -157,6 +157,8 @@ async function setRange(page, id, v) { await page.evaluate(([i, x]) => { const e
     let t = await rows();
     eq("scenario: default band is 1 sigma over 12 months, low = 100 x exp(-vol)", t[0][1], usd2(P * Math.exp(-vol)));
     eq("scenario: high = 100 x exp(+vol)", t[2][1], usd2(P * Math.exp(vol)));
+    eq("scenario: plain row labels", t.map((r) => r[0]).join("|"), "Low end of the range|Today|High end of the range|Your target");
+    check("scenario: slider reads in outcomes first, σ second", /^about 68% of outcomes \(±1\.0σ\)$/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
     eq("scenario: today's row value 100 shares x $100 = $10,000, gain vs $8,000 cost = $2,000 (+25.0%)", t[1][3] + "|" + t[1][4], "$10,000|$2,000 (+25.0%)");
     check("scenario: target equal to today means a 50% chance", /about 50%/.test(await page.textContent("#wi-scen")), await page.textContent("#wi-scen"));
     await setRange(page, "wi-mo", 36);
