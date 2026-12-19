@@ -121,6 +121,52 @@
     if (x.sectorTargets && typeof x.sectorTargets === "object" && !Array.isArray(x.sectorTargets)) out.sectorTargets = x.sectorTargets;
     return out;
   }
+  /* Step 4a: apply a list of changes to a copy of the portfolio. Pure: the inputs are never changed. Prices follow
+     evaluate(): a typed price, then the bundle's last close, then cost. See tests/changes.test.cjs for the contract. */
+  function applyChanges(holdings, cash, margin, changes) {
+    var H = (holdings || []).map(function (h) { return Object.assign({}, h); }), C = Math.max(0, +cash || 0);
+    var M = Object.assign({ loan: "", maint: 30, rate: "" }, margin || {}), loan = Math.max(0, parseFloat(M.loan) || 0), notes = [];
+    var find = function (t) { for (var i = 0; i < H.length; i++) if ((H[i].t || "").toUpperCase() === t) return H[i]; return null; };
+    var mkt = function (h, t) { var d = DATA && DATA.tickers[t]; return h ? (+h.ovr > 0 ? +h.ovr : d ? d.close : +h.cost || 0) : d ? d.close : 0; };
+    var drop = function () { H = H.filter(function (h) { return +h.sh > 1e-9; }); };
+    var note = function (lvl, msg) { notes.push({ lvl: lvl, msg: msg }); };
+    var receive = function (amt) { var r = Math.min(loan, amt); loan -= r; C += amt - r; };
+    (changes || []).forEach(function (c) {
+      var t = (c.t || "").trim().toUpperCase(), h = find(t), P = +c.px > 0 ? +c.px : mkt(h, t);
+      if (!t) return;
+      if (!(P > 0)) { note("bad", t + ": no price in your data, so this change was skipped. Type a price for it."); return; }
+      var n = +c.shares > 0 ? +c.shares : +c.dollars > 0 ? +c.dollars / P : 0;
+      if (!(n > 0)) { note("warn", t + ": no shares or dollars, so this change was skipped."); return; }
+      if (c.side === "sell") {
+        if (!h) { note("warn", "You don't hold " + t + ", so the sale was skipped."); return; }
+        if (n > +h.sh + 1e-9) { note("warn", t + ": a sale of " + +n.toFixed(4) + " shares was cut to the " + +(+h.sh).toFixed(4) + " you hold."); n = +h.sh; }
+        h.sh = String(+h.sh - n); receive(n * P); drop(); return;
+      }
+      var cost = n * P, f = c.funding || "new";
+      if (f === "cash") {
+        if (cost > C + 1e-9) { note("warn", t + ": cash covers " + usd(C) + " of the " + usd(cost) + "; the other " + usd(cost - C) + " is treated as new money."); C = 0; }
+        else C -= cost;
+      } else if (f === "margin") loan += cost;
+      else if (f === "prorata") {
+        var pool = C; H.forEach(function (x) { if (x !== h) pool += +x.sh * mkt(x, (x.t || "").toUpperCase()); });
+        var k = pool > 0 ? Math.min(1, cost / pool) : 0;
+        if (cost > pool + 1e-9) note("warn", t + ": the rest of the portfolio is worth " + usd(pool) + ", less than the " + usd(cost) + "; the other " + usd(cost - pool) + " is treated as new money.");
+        H.forEach(function (x) { if (x !== h) x.sh = String(+x.sh * (1 - k)); }); C *= 1 - k; drop();
+      } else if (f === "swap") {
+        var from = (c.from || "").trim().toUpperCase(), s = find(from);
+        if (!s || s === h) note("warn", t + ": " + (from ? "you don't hold " + from : "no holding named to sell") + ", so the " + usd(cost) + " is treated as new money.");
+        else {
+          var sp = mkt(s, from), need = cost / sp;
+          if (need > +s.sh + 1e-9) { note("warn", t + ": selling all of " + from + " raises " + usd(+s.sh * sp) + "; the other " + usd(cost - +s.sh * sp) + " is treated as new money."); need = +s.sh; }
+          s.sh = String(+s.sh - need); drop();
+        }
+      }
+      if (h) { var sh0 = +h.sh; h.cost = String((sh0 * (+h.cost || 0) + cost) / (sh0 + n)); h.sh = String(sh0 + n); }
+      else H.push({ t: t, sh: String(n), cost: String(P), acq: new Date().toISOString().slice(0, 10), acct: "taxable", ovr: DATA && DATA.tickers[t] ? "" : (+c.px > 0 ? String(P) : "") });
+    });
+    M.loan = loan > 0 ? String(loan) : (M.loan === "" ? "" : "0");
+    return { holdings: H, cash: C, margin: M, notes: notes };
+  }
   function okMaint(v) { return v !== "" && v != null && isFinite(+v) && +v >= 0 && +v < 100; }
   function readMargin(x) {
     var out = defaultMargin();
@@ -1357,7 +1403,7 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
-  window.PositionHelper = { glossary: GLOSSARY, evaluate: evaluate };
+  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate };
   loadState();
   bindLimits();
   bindStrategy();
