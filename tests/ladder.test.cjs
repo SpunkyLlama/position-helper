@@ -84,7 +84,7 @@ function mcTouch(L, sd, m, T, paths, steps) {
   eq("summary: remaining position vs cost at today's price", s["Remaining position vs cost, at today's price"], "$2,000 (+20.0%)");
   // Total = 70,000 + 50x100 - 30x100 + 3,600 = 75,600; weight = 12,000 / 75,600 = 15.87%.
   eq("summary: weight 14.3% -> 15.9%", s["Weight in portfolio"], "14.3% → 15.9% of 20% max");
-  eq("summary: volume share = 80 shares / adv", s["All levels vs one typical day's volume"], (function (v) { return v >= 0.01 ? (v * 100).toFixed(1) + "%" : v >= 0.0001 ? (v * 100).toFixed(2) + "%" : "<0.01%"; })(80 / DEMO.tickers.AAPL.adv));
+  eq("summary: volume share = 80 shares / adv", s["All levels vs. a normal day's trading"], (function (v) { return v >= 0.01 ? (v * 100).toFixed(1) + "%" : v >= 0.0001 ? (v * 100).toFixed(2) + "%" : "<0.01%"; })(80 / DEMO.tickers.AAPL.adv));
 
   // Touch chance, 12 months, no drift: 2 x Phi(ln(P_level / 100) / vol) for a level below, 2 x (1 - Phi(...)) above.
   eq("touch: buy @ 90 within 12 mo = 2 x Phi(ln .9 / vol)", t[0][8], Math.round(2 * phi(Math.log(0.9) / vol) * 100) + "%");

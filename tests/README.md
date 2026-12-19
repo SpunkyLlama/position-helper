@@ -24,7 +24,7 @@ They run against the committed demo bundle and check only what does not depend o
 node tests/darkmode.test.cjs
 ```
 
-Same Playwright setup, same demo bundle and Magnificent 7 holdings. It checks that the OS dark and light preferences and the `data-theme` override (in both directions) change the page as expected, that every visible piece of text on the four tabs meets WCAG AA contrast (4.5:1, or 3:1 for large text), and that nothing overflows horizontally at 390px in dark mode. It does not check chart colours, borders or focus rings, and it has not been run against real data.
+Same Playwright setup, same demo bundle and Magnificent 7 holdings. It checks that the OS dark and light preferences and the `data-theme` override (in both directions) change the page as expected, that every visible piece of text on the four tabs meets WCAG AA contrast (4.5:1, or 3:1 for large text), and that nothing overflows horizontally at 390px in dark mode. Pages open with reduced motion, because buttons fade their colours over 0.12s and a contrast reading taken mid-fade failed about one run in three. It does not check chart colours, borders or focus rings, and it has not been run against real data.
 
 ## Check by hand with real data
 
@@ -138,3 +138,13 @@ node tests/changes.test.cjs
 ```
 
 `applyChanges(holdings, cash, margin, changes)` on the drift fixture (every price typed at $100). The design doc's case: selling 200 NVDA leaves $80,000 of holdings plus $20,000 cash, a $100,000 total, with NVDA at 20% and Technology at 40%, because sale proceeds go to cash. Each way to pay for a buy: new money (total $110,000), cash (and a cash shortfall reported as new money), pro rata (every other holding and the cash cut by a ninth, or a tenth with $10,000 cash), a swap from one named holding (and a shortfall), and margin (loan $10,000, equity unchanged). Also the oversize sell (cut to the 400 held), a sale repaying a margin loan before cash, dollars instead of shares, a typed buy price, new tickers in and outside the bundle, a ticker with no price, changes applied in order, and the inputs left unchanged.
+
+## Test changes (step 4b)
+
+```
+node tests/testchanges.test.cjs
+```
+
+The design doc's ANT example: the drift fixture plus 40 ANT bought at $100, now $125 (60% volatility from 16 days since listing, added to the demo bundle by the test). Buying 80 ANT with new money takes the total from $105,000 to $115,000, NVDA from 38.1% to 34.8% (better), ANT from 4.8% to 13.0% and Technology from 61.9% to 65.2% (worse), and the effective number from 4.96 to 5.45 (better); ANT goes from 40 at $100.00 to 120 at $116.67, and its Best / OK / Worst / Stress rows are recomputed at 1.2816σ. Also: selling 200 NVDA, the row order at 1 and 12 months, an oversize sell, margin, a swap, a ticker outside the bundle (unknown, not zero), pasted lines, and Screen's Test button.
+
+The tax note is checked with acquired dates set relative to today, so the test does not age: a sell held 100 days names the $500 gain, short-term, and the long-term date; 400 days is long-term; a sell below cost names the loss and the wash-sale rule; an IRA is not taxed; no date asks for one; a buy shows no note. The plain labels are pinned word for word, along with the technical names kept in the Terms list, the row names' wrapping and normal case, and no σ in any table heading (CSS capitals turn σ into Σ, the sum sign). At 390px, no cell of the three Test changes tables may run past the screen. Whether a word or number is split mid-way is not checked: look at a screenshot.

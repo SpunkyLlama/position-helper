@@ -68,7 +68,7 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
   eq("panel has seven rows", (await rowCells(page, "beta")).length, 7);
   eq("move 0: value unchanged", s["Portfolio value"], "$70,000 → $70,000 (0.0%)");
   eq("betas match corr(SPY) x vol / vol(SPY), two decimals", (await rowCells(page, "beta")).join("|"), NAMES.map((t) => beta(t).toFixed(2)).join("|"));
-  eq("volatility before and after match an independent sqrt(w'Cw), equal weights", s["Estimated portfolio volatility"], (sc.pv * 100).toFixed(1) + "% → " + (sc.pv * 100).toFixed(1) + "% of 20% budget");
+  eq("volatility before and after match an independent sqrt(w'Cw), equal weights", s["Portfolio's typical swing in a year"], (sc.pv * 100).toFixed(1) + "% → " + (sc.pv * 100).toFixed(1) + "% of your 20% limit");
 
   // Whole-market -20%: each stock moves by beta x -20%.
   await setRange(page, "pw-mkt", -20);
@@ -76,7 +76,7 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
   eq("market -20%: portfolio value = sum of 10,000 x (1 + beta x -0.2)", s["Portfolio value"], "$70,000 → " + usd(sc.total) + " (" + (sc.total / 70000 - 1 >= 0 ? "+" : "") + ((sc.total / 70000 - 1) * 100).toFixed(1) + "%)");
   eq("market -20%: each position's value", (await rowCells(page, "val")).join("|"), NAMES.map((t) => "$10,000 → " + usd(sc.v[t])).join("|"));
   eq("market -20%: weights after", (await rowCells(page, "w")).join("|"), NAMES.map((t) => "14.3% → " + (sc.w[t] * 100).toFixed(1) + "%").join("|"));
-  eq("market -20%: volatility after uses the scenario weights", s["Estimated portfolio volatility"].split(" → ")[1], (sc.pv * 100).toFixed(1) + "% of 20% budget");
+  eq("market -20%: volatility after uses the scenario weights", s["Portfolio's typical swing in a year"].split(" → ")[1], (sc.pv * 100).toFixed(1) + "% of your 20% limit");
   // Gain vs cost: value after - 100 x 80 per stock, summed.
   const g1 = NAMES.reduce((a, t) => a + sc.v[t] - 8000, 0);
   eq("market -20%: gain vs cost before and after", s["Gain or loss vs your cost (positions with a cost)"], "$14,000 → " + usd(g1));
@@ -118,23 +118,23 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
     const ac = (st) => { let q = 0, n = 0; for (let i = 0; i < 7; i++) for (let j = i + 1; j < 7; j++) { const r = corr(NAMES[i], NAMES[j]); q += r + st * (1 - r); n++; } return q / n; };
     const allTogether = NAMES.reduce((a, t) => a + vol(t) / 7, 0);
     let s4 = await dl(p4);
-    eq("stress 0: average correlation unchanged", s4["Average correlation between your stocks"], ac(0).toFixed(2) + " → " + ac(0).toFixed(2));
-    eq("stress 0: reference row = sum of w x vol (every pair at correlation 1)", s4["Volatility if every pair moved together (correlation 1)"], (allTogether * 100).toFixed(1) + "% of 20% budget");
+    eq("stress 0: average correlation unchanged", s4["How much your stocks move together (average)"], ac(0).toFixed(2) + " → " + ac(0).toFixed(2));
+    eq("stress 0: reference row = sum of w x vol (every pair at correlation 1)", s4["Typical swing if every stock moved in lockstep"], (allTogether * 100).toFixed(1) + "% of your 20% limit");
     await setRange(p4, "pw-sc", 50);
     s4 = await dl(p4);
-    eq("stress 50%: volatility after = sqrt(w' C w) with rho' = rho + 0.5 (1 - rho)", s4["Estimated portfolio volatility"], (pvS(0) * 100).toFixed(1) + "% → " + (pvS(0.5) * 100).toFixed(1) + "% of 20% budget");
-    eq("stress 50%: average correlation before and after", s4["Average correlation between your stocks"], ac(0).toFixed(2) + " → " + ac(0.5).toFixed(2));
+    eq("stress 50%: volatility after = sqrt(w' C w) with rho' = rho + 0.5 (1 - rho)", s4["Portfolio's typical swing in a year"], (pvS(0) * 100).toFixed(1) + "% → " + (pvS(0.5) * 100).toFixed(1) + "% of your 20% limit");
+    eq("stress 50%: average correlation before and after", s4["How much your stocks move together (average)"], ac(0).toFixed(2) + " → " + ac(0.5).toFixed(2));
     eq("stress label", await p4.textContent("#pw-sc-out"), "50% of the way to 1");
     const f4 = await fan(p4);
     eq("stress 50%: fan 1-year low uses the stressed volatility", f4["1 year"][0], usd2(70000 * Math.exp(-pvS(0.5))));
     await setRange(p4, "pw-sc", 100);
     s4 = await dl(p4);
-    eq("stress 100%: volatility after = the every-pair-together figure", s4["Estimated portfolio volatility"].split(" → ")[1], (allTogether * 100).toFixed(1) + "% of 20% budget");
-    eq("stress 100%: average correlation 1.00", s4["Average correlation between your stocks"].split(" → ")[1], "1.00");
+    eq("stress 100%: volatility after = the every-pair-together figure", s4["Portfolio's typical swing in a year"].split(" → ")[1], (allTogether * 100).toFixed(1) + "% of your 20% limit");
+    eq("stress 100%: average correlation 1.00", s4["How much your stocks move together (average)"].split(" → ")[1], "1.00");
     check("stress: raises volatility", pvS(1) > pvS(0.5) && pvS(0.5) > pvS(0), "not monotonic");
     await setRange(p4, "pw-sc", 0);
     s4 = await dl(p4);
-    eq("stress back to 0 restores the volatility", s4["Estimated portfolio volatility"], (pvS(0) * 100).toFixed(1) + "% → " + (pvS(0) * 100).toFixed(1) + "% of 20% budget");
+    eq("stress back to 0 restores the volatility", s4["Portfolio's typical swing in a year"], (pvS(0) * 100).toFixed(1) + "% → " + (pvS(0) * 100).toFixed(1) + "% of your 20% limit");
     check("stress: no console errors", p4.errs.length === 0, p4.errs.join("; "));
     await p4.context().close();
   }

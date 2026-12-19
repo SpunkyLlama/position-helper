@@ -64,9 +64,9 @@
           <div class="fields" style="margin-top:14px">
             <div class="field"><label for="l-maxStock" data-tip="maxStock">Max per stock (%)</label><input id="l-maxStock" type="number" min="1" max="100" step="1"></div>
             <div class="field"><label for="l-maxSector" data-tip="maxSector">Max per sector (%)</label><input id="l-maxSector" type="number" min="1" max="100" step="1"></div>
-            <div class="field"><label for="l-maxCorr" data-tip="corr">Max pair correlation</label><input id="l-maxCorr" type="number" min="0" max="1" step="0.05"></div>
-            <div class="field"><label for="l-volBudget" data-tip="vol">Portfolio volatility budget (%/yr)</label><input id="l-volBudget" type="number" min="1" max="100" step="1"></div>
-            <div class="field"><label for="l-ddBudget" data-tip="drawdown">Per-stock drawdown budget (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-maxCorr" data-tip="corr">Two stocks count as one bet above (0 to 1)</label><input id="l-maxCorr" type="number" min="0" max="1" step="0.05"></div>
+            <div class="field"><label for="l-volBudget" data-tip="vol">Largest yearly swing for the portfolio (%)</label><input id="l-volBudget" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-ddBudget" data-tip="drawdown">Review a stock after it falls (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
           </div>
           <p class="small-note">Defaults are placeholders. Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
         </div>
@@ -88,6 +88,7 @@
     <div class="panel" id="balance"></div>
     <div class="panel" id="pstats"></div>
     <div class="panel" id="pwhatif"></div>
+    <div class="panel" id="tchanges"></div>
     <details class="panel" id="glossary">
       <summary>Terms used in this app</summary>
       <p class="small-note" style="margin-top:8px">The same definitions as the <span aria-hidden="true">?</span> icons beside each number, with a worked example and what each one is for when you plan. Examples use round numbers; your own figures are on the panels above.</p>

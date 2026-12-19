@@ -53,7 +53,8 @@ function audit() {
 }
 
 async function open(browser, base, opts) {
-  const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, colorScheme: opts.scheme });
+  // Reduced motion: .btn fades its colors over 0.12s, so contrast measured right after a theme switch could catch it mid-fade.
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, colorScheme: opts.scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
@@ -99,7 +100,7 @@ async function auditAllTabs(page) {
 
   // Phone width in dark mode: no horizontal overflow.
   {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, colorScheme: "dark" });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, colorScheme: "dark", reducedMotion: "reduce" });
     const page = await ctx.newPage();
     await page.goto(base);
     await page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0);

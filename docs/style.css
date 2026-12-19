@@ -146,3 +146,24 @@ select[data-f="role"] { min-width: 132px; }
 .gloss { margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px 20px; }
 .gloss dt { font-weight: 700; color: var(--ink); } .gloss dd { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
 #glossary summary { cursor: pointer; font-weight: 700; }
+
+/* Test changes (step 4b) */
+.tc-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, .8fr) minmax(80px, .8fr) minmax(90px, .8fr) minmax(90px, .9fr) minmax(150px, 1.4fr) minmax(110px, 1fr) auto; gap: 8px; align-items: end; margin-top: 8px; }
+@media (max-width: 760px) { .tc-row { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line); } }
+.field-gap { font-size: 12px; }
+#tc-table th[scope="row"], .tc-pos-table th[scope="row"], .tc-scen th[scope="row"] { text-align: left; font-weight: 500; }
+/* Row names here are sentences: let them wrap in normal case so the numbers fit on a phone. Long column headings wrap too. */
+#tc-table th[scope="row"], .tc-pos-table th[scope="row"], .tc-scen th[scope="row"] { white-space: normal; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); min-width: 9em; }
+.tc-pos-table thead th, .tc-scen thead th { white-space: normal; }
+@media (max-width: 480px) {
+  #tc-table, .tc-pos-table, .tc-scen { font-size: 12px; }
+  #tc-table th, #tc-table td, .tc-pos-table th, .tc-pos-table td, .tc-scen th, .tc-scen td { padding: 6px 4px; }
+  #tc-table td.mark, .tc-pos-table td.mark { white-space: nowrap; }
+  #tc-table th[scope="row"], .tc-pos-table th[scope="row"], .tc-scen th[scope="row"] { min-width: 6.5em; font-size: 12px; }
+  .tc-scen thead th { letter-spacing: 0; }
+}
+#tc-table tr.tc-fit th, #tc-table tr.tc-fit td { background: var(--wash); }
+#tc-table td.mark, .tc-pos-table td.mark { font-weight: 600; }
+.tc-scen th .sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+#tc-paste { width: 100%; font-family: var(--f-mono); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

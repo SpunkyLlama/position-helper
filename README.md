@@ -58,11 +58,22 @@ Ladder: levels are applied top to bottom as if every one fills. A sell removes s
 
 Add shares: the purchase is paid with new money by default, so the portfolio total rises by the market value of the added shares. Tick "Pay from cash" to fund it from the cash in the portfolio instead. Taxes, commissions and slippage are not modeled. The volume figure is the added shares as a share of one typical day's volume. No threshold is applied: how much is too much is your call.
 
-Stress correlation (Portfolio what if): the slider moves every pairwise correlation that fraction of the way to 1 (rho' = rho + s x (1 - rho)). It raises the estimated portfolio volatility, can trip the volatility limit, and widens the fan. It does not change the market-move slider or the betas. It also shows the average correlation and the volatility if every pair moved together (correlation 1, so no diversification). It is a what-if on one assumption, not a forecast of what correlations will do.
+Move together in a crash (Portfolio what if; stress correlation): the slider moves every pairwise correlation that fraction of the way to 1 (rho' = rho + s x (1 - rho)). It raises the estimated portfolio volatility, can trip the volatility limit, and widens the fan. It does not change the market-move slider or the betas. It also shows the average correlation and the volatility if every pair moved together (correlation 1, so no diversification). It is a what-if on one assumption, not a forecast of what correlations will do.
 
 Portfolio what if: a market move M hits each stock as beta x M, where beta = correlation with SPY x (stock volatility / SPY volatility), from the loaded bundle. It is a one-factor shortcut from last year's data. In a real selloff correlations usually rise, so it can understate the damage. A stock with no correlation to SPY in the data gets a beta of 1 (flagged). Cash does not move. The portfolio fan uses the estimated portfolio volatility from every stock's volatility and the correlations, recomputed at the scenario weights.
 
 Standard deviations are the sample kind (divide by n minus 1). With only a handful of positions, read them as a description of what you hold.
+
+## Test changes (Portfolio tab)
+
+List buys and sells, typed or pasted as `ticker,side,amount` lines (start the amount with `$` for dollars), and see the whole portfolio before and after. Nothing is saved or placed. A buy can be paid with new money, cash, pro rata from every holding, a swap from one holding, or margin; the changes are applied by `applyChanges` and judged by `evaluate`, the same code the rest of the app uses.
+
+- **The before/after table** puts the strategy-fit rows first (shaded), then the other measures, ordered for the horizon: at 6 months or less, the near-term rows (likely range, market move, falls past your review point, trading volume) come first. Each row has its own mark: better, worse, same, shown (a figure with no better direction) or unknown (a ticker missing from your price data, never counted as zero). There is no blended score: weighing the rows is your call. "Limits you're over" is judged by the count, and on a tie by how far over.
+- **For each changed stock:** shares and average cost, the price fall to break-even, the likely range (about 2 in 3 outcomes, ±1σ), the chance it ends above your average cost at 1, 6 and 12 months, and four scenarios at your horizon. Best and Worst are 1.28σ either side of the middle (1 outcome in 10 beyond each), OK is the middle at your assumed return, and Stress is today's price less the past year's largest fall.
+- **Tax note on a sell:** the gain or loss against your average cost; for a loss, the $3,000 offset against ordinary income and the wash-sale rule; and from the acquired date whether it is short-term (with the date it turns long-term, the day after the one-year anniversary) or long-term. In an IRA or 401k the sale is not taxed. It uses one average cost and one acquired date per holding, so your broker's lots may differ. It is a note, not a tax calculation: no rates are applied.
+- **From Screen:** each candidate's **Test** button adds a pro-rata buy of the test size here.
+
+The screen uses everyday wording ("typical swing in a year", "how much your holdings move together", "acts like this many equal holdings"); the **Terms used in this app** list gives each technical name in brackets, such as volatility, correlation and effective number of positions.
 
 ## Caveats
 
