@@ -130,3 +130,11 @@ node tests/tips.test.cjs
 ```
 
 Checks that every `data-tip` names an entry in `window.PositionHelper.glossary` and every entry is used, that each tagged label gets its own icon and none sits inside a `<label>`, and that the Balance text is unchanged (the glyph is CSS). It checks the popover on hover, on moving onto it, on keyboard focus, with Escape, pinned by a click, and on a phone screen. The worked examples are recomputed with `evaluate()` (28.6%, 42.9%, 71.4%, $20,000, 2.00×, 4.55, 45.5%), so a change to the math that leaves an example stale fails here.
+
+## Applying changes (step 4a)
+
+```
+node tests/changes.test.cjs
+```
+
+`applyChanges(holdings, cash, margin, changes)` on the drift fixture (every price typed at $100). The design doc's case: selling 200 NVDA leaves $80,000 of holdings plus $20,000 cash, a $100,000 total, with NVDA at 20% and Technology at 40%, because sale proceeds go to cash. Each way to pay for a buy: new money (total $110,000), cash (and a cash shortfall reported as new money), pro rata (every other holding and the cash cut by a ninth, or a tenth with $10,000 cash), a swap from one named holding (and a shortfall), and margin (loan $10,000, equity unchanged). Also the oversize sell (cut to the 400 held), a sale repaying a margin loan before cash, dollars instead of shares, a typed buy price, new tickers in and outside the bundle, a ticker with no price, changes applied in order, and the inputs left unchanged.
