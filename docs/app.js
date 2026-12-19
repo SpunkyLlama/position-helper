@@ -10,6 +10,96 @@
   function defaultStrategy() { return { horizon: null, sectorTargets: {} }; }
   /* A role in any case and with spaces ("Speculative ") as one of the five, or null. */
   function roleOf(v) { var r = String(v == null ? "" : v).trim().toLowerCase(); return ROLES.indexOf(r) >= 0 ? r : null; }
+  /* Definitions for the "?" icons and the Terms list. Each has a definition (d), a worked example (ex) that matches
+     the app's own math (tests/tips.test.cjs checks the numbers against evaluate()), and a planning note (use). */
+  var GLOSSARY = {
+    weight: { t: "Weight", d: "A holding's value as a share of the portfolio (holdings plus cash). With a margin loan it is a share of your equity instead, so the weights add up to more than 100%.", ex: "$20,000 of AAPL in a $100,000 portfolio is 20.0%. With a $50,000 loan, equity is $50,000 and the same AAPL is 40.0%.", use: "Weights are what every limit and target is checked against." },
+    role: { t: "Role", d: "What a holding is for: core (the long-term base), growth, income, diversifier (behaves differently from the rest) or speculative (small and high-risk).", ex: "TSLA as speculative with a 0–3% target keeps a high-risk bet small on purpose.", use: "Give each holding a job, then size it for that job. Roles are saved now and will be used by later steps." },
+    target: { t: "Target range", d: "The weight you plan for a holding or sector, as a low–high range in percent. A target is your plan, not a hard rule: being outside it shows under \"Against your targets\" and as a dashed box on the Balance bars.", ex: "NVDA at 40.0% with a 5–15% target is over it; Health Care at 0.0% with a 5% minimum is under it.", use: "Targets say where new money should go: to what is under target, not to what is over." },
+    horizon: { t: "Horizon", d: "How long you plan to hold: short term or long term.", ex: "A long horizon suits core holdings you would keep through a 30% fall; a short one suits money you need within a few years.", use: "Saved now; later steps will use it to judge how much a fall matters to you." },
+    maxStock: { t: "Max per stock", d: "Your hard limit on any one holding, as a share of the portfolio (of your equity when you have a margin loan).", ex: "With a 10% limit, NVDA at $40,000 of $100,000 is 40.0% and is flagged. Trimming it to $10,000 clears the flag.", use: "It caps what one company's bad news can cost you: with a 10% limit, losing a whole position costs at most 10%." },
+    maxSector: { t: "Max per sector", d: "Your hard limit on all holdings in one sector combined.", ex: "Technology at $60,000 of $100,000 is 60.0%, over a 30% limit.", use: "Stocks in one sector often fall together, so this caps a sector-wide slump." },
+    corr: { t: "Correlation", d: "How closely two stocks' daily returns moved together over the last year: from −1 (opposite) through 0 (unrelated) to 1 (in lockstep). Pairs above your max pair correlation are flagged.", ex: "AAPL and MSFT at 0.90 mostly rise and fall on the same days, so holding both is closer to one bet than two.", use: "Lower is more diversification. Weigh a new stock partly by its correlation with what you already hold." },
+    vol: { t: "Volatility (annual)", d: "How much a price, or the whole portfolio, typically swings in a year (the annualised standard deviation of returns). The portfolio figure combines each stock's volatility with the correlations between them.", ex: "20% volatility on $100,000 means a typical year ends within about ±$20,000 of where it started, and about one year in three ends outside that.", use: "Set the budget to the swing you could sit through without selling." },
+    drawdown: { t: "Drawdown", d: "The fall from a peak to the lowest point after it. The budget is the largest fall in one stock you accept before reviewing it.", ex: "MSFT fell 37% peak to trough in the last year: past a 35% budget, so it is flagged.", use: "Decide ahead of time which fall makes you re-check the thesis, so the decision is not made in a panic." },
+    effN: { t: "Effective number of positions", d: "How many equal-sized holdings your portfolio behaves like: 1 ÷ the sum of each holding's squared weight. Cash is left out.", ex: "NVDA at 40% and six holdings at 10%: 1 ÷ (0.4² + 6 × 0.1²) = 4.55 of 7. Seven equal holdings would give 7.00.", use: "Well below your number of holdings means one or two positions dominate. Adding small new names barely helps until the big one is trimmed." },
+    cluster: { t: "Groups that move together", d: "Holdings linked by a correlation over your max pair correlation, chained: if A moves with B and B with C, all three are one group even when A and C are not linked. A group over your per-stock limit is flagged as one bet.", ex: "AAPL–MSFT at 0.90 and MSFT–NVDA at 0.85 make NVDA + AAPL + MSFT one group at 60.0%, over a 10% limit.", use: "Size a group as one position: buying more of any member adds to the same bet." },
+    loan: { t: "Margin loan", d: "Money borrowed from your broker against your holdings (the debit balance). Leave it blank if you do not borrow.", ex: "Buying $100,000 of stock with $50,000 of your own money means a $50,000 loan.", use: "With a loan, the Balance check adds a Margin section and every weight becomes a share of your equity." },
+    maint: { t: "Maintenance requirement", d: "The share of your taxable holdings' value that your equity must stay above, or the broker makes a margin call. FINRA's minimum is 25%; many brokers ask 30% or more, and more for volatile stocks.", ex: "At 30%, $100,000 of holdings needs at least $30,000 of equity in the account.", use: "Use your broker's rate. If it differs by stock, enter the highest to be safe." },
+    interest: { t: "Margin interest", d: "The yearly interest on the loan, at the rate you type.", ex: "$50,000 at 8% is $4,000 a year, so the borrowed part has to earn 8% just to break even.", use: "Compare it with the return you expect from what the loan bought." },
+    equity: { t: "Equity", d: "What is yours: holdings + cash − margin loan. With a loan, every weight in the app is a share of equity.", ex: "$100,000 of holdings, no cash and a $50,000 loan: equity is $50,000.", use: "Limits on equity show how much of your own money each position puts at risk." },
+    leverage: { t: "Leverage", d: "Holdings ÷ equity. 1.00× means no borrowing.", ex: "$100,000 of holdings on $50,000 of equity is 2.00×: a 10% fall in the holdings cuts equity by 20%.", use: "Every gain and loss on your own money is multiplied by this." },
+    cushion: { t: "Cushion before a call", d: "Account equity minus the maintenance requirement: how much equity can shrink before a margin call.", ex: "$50,000 − 30% × $100,000 = $20,000. The holdings can fall $28,571 before a call ($20,000 ÷ 0.7), because the requirement shrinks as prices fall.", use: "A small cushion means an ordinary bad month could force a sale." },
+    dropToCall: { t: "Market drop to a margin call", d: "The fall in all your taxable holdings at once that would bring a call: 1 − (loan − cash) ÷ ((1 − maintenance) × holdings). Cash offsets the loan.", ex: "Loan $50,000, maintenance 30%, holdings $100,000: 1 − 50,000 ÷ (0.7 × 100,000) = 28.6%. With $10,000 of cash it is 42.9%.", use: "The app warns when this is smaller than your drawdown budget. Treat it as a best case: brokers can raise requirements without notice." },
+    indexDrop: { t: "Index (SPY) drop to a call", d: "The S&P 500 fall that would bring a call: the market drop to a call ÷ your taxable holdings' beta (how much they tend to move per 1% move in the index).", ex: "A 28.6% drop to a call with a beta of 1.20 means an index fall of about 23.8%.", use: "Read a headline like \"S&P down 20%\" straight against your account." },
+    sectorDrop: { t: "One sector alone, drop to a call", d: "The fall in one sector, with everything else flat, that would bring a call. \"none\" means even losing the whole sector would not.", ex: "Tech $40,000 of $100,000, loan $50,000, maintenance 30%: tech alone would have to fall 71.4%.", use: "Shows which concentration your loan is most exposed to." },
+    regT: { t: "Borrow on margin (Reg T)", d: "Adds the purchase cost to your margin loan. The Federal Reserve's Regulation T needs 50% initial margin; the app checks that your equity stays at least 50% of your taxable holdings after the buy.", ex: "Equity $50,000 on $100,000 of holdings: borrowing $10,000 more leaves equity at 45.5% of $110,000, so the broker would likely refuse it.", use: "If a buy only works on margin, test it here before placing it." },
+    beta: { t: "Beta to SPY", d: "How much a stock tends to move when the S&P 500 (SPY) moves: its correlation with SPY × (its volatility ÷ SPY's). The whole-market move reaches each stock as beta × the move.", ex: "A stock with a beta of 1.5 is modelled to fall 15% when the market falls 10%.", use: "Shows which holdings make a market fall hurt more. It understates crashes, when correlations rise." },
+    stress: { t: "Stress correlation", d: "Pulls every pair of correlations toward 1, as happens in a crash, and re-estimates the portfolio's volatility.", ex: "At 50%, a pair at 0.40 is treated as 0.70 (0.40 + 0.5 × 0.60).", use: "Tests whether your diversification holds up when you need it most." },
+    band: { t: "Band width (σ)", d: "How wide the shaded range on an outlook chart is, in standard deviations of the modelled return.", ex: "±1.0σ covers about 68% of outcomes and ±2.0σ about 95%.", use: "Plan against the low edge, not the middle line." },
+    assumedReturn: { t: "Assumed return", d: "A yearly return you choose for the middle line. The app does not estimate it from past prices: with two years of data the error is about ±21% a year on a 30%-volatility stock.", ex: "At 0% the middle line stays at today's value; at +8% it ends 8% higher after a year.", use: "Try a cautious number and an optimistic one, not the one you hope for." },
+    touch: { t: "Chance price touches it", d: "The chance the price reaches a level at some point within the horizon, from the outlook sliders. It is an upper estimate: it assumes continuous trading and says nothing about whether an order of that size fills.", ex: "A level the price touches along the way is about twice as likely as the price ending beyond it.", use: "Use it to judge whether a buy-the-dip level is realistic in your time frame." }
+  };
+  function tipHtml(k) {
+    var g = GLOSSARY[k];
+    return g ? "<strong>" + esc(g.t) + "</strong><p>" + esc(g.d) + "</p><p><b>Example.</b> " + esc(g.ex) + "</p><p><b>For planning.</b> " + esc(g.use) + "</p>" : "";
+  }
+  /* "?" icons: any element with data-tip gets a button. Inside a <label> a button would be labelled by it, so a label
+     is wrapped in a .lbl row with the button beside it. The glyph is CSS, so panels' text is unchanged. A watcher adds
+     icons to panels that are redrawn. One shared popover shows on hover or focus, stays while the pointer is on it,
+     pins on click or tap, and closes with Escape or a click elsewhere. */
+  function addTips(root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll("[data-tip]:not([data-tipped])"), function (el) {
+      var k = el.getAttribute("data-tip"); el.setAttribute("data-tipped", "");
+      if (!GLOSSARY[k]) return;
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "tip"; b.setAttribute("data-k", k); b.setAttribute("aria-label", "What is " + GLOSSARY[k].t.replace(/ \(.*\)$/, "") + "?"); b.setAttribute("aria-expanded", "false");
+      if (el.tagName === "LABEL") { var w = document.createElement("span"); w.className = "lbl" + (el.classList.contains("check") ? " for-check" : ""); el.parentNode.insertBefore(w, el); w.appendChild(el); w.appendChild(b); }
+      else el.appendChild(b);
+    });
+  }
+  var tip = { pop: null, btn: null, pinned: false };
+  function placeTip() {
+    if (!tip.btn) return;
+    var r = tip.btn.getBoundingClientRect(), p = tip.pop, w = p.offsetWidth, h = p.offsetHeight, top = r.bottom + 8;
+    if (top + h > window.innerHeight - 8 && r.top - h - 8 > 8) top = r.top - h - 8;
+    p.style.left = Math.max(8, Math.min(r.left - 12, window.innerWidth - w - 8)) + "px"; p.style.top = Math.max(8, top) + "px";
+  }
+  function showTip(b, pin) {
+    if (!tip.pop) { tip.pop = document.createElement("div"); tip.pop.id = "tip-pop"; tip.pop.setAttribute("role", "tooltip"); tip.pop.hidden = true; document.body.appendChild(tip.pop); }
+    if (tip.btn && tip.btn !== b) hideTip(true);
+    tip.btn = b; tip.pinned = !!pin;
+    tip.pop.innerHTML = tipHtml(b.getAttribute("data-k")); tip.pop.hidden = false;
+    b.setAttribute("aria-describedby", "tip-pop"); b.setAttribute("aria-expanded", pin ? "true" : "false");
+    placeTip();
+  }
+  function hideTip(force) {
+    if (!tip.btn || (tip.pinned && !force)) return;
+    tip.pop.hidden = true; tip.btn.removeAttribute("aria-describedby"); tip.btn.setAttribute("aria-expanded", "false"); tip.btn = null; tip.pinned = false;
+  }
+  function bindTips() {
+    addTips(document);
+    new MutationObserver(function () { addTips(document); }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("mouseover", function (e) { var b = e.target.closest && e.target.closest(".tip"); if (b && !tip.pinned) showTip(b, false); });
+    document.addEventListener("mouseout", function (e) {
+      if (!tip.btn || tip.pinned) return;
+      var to = e.relatedTarget;
+      if (to && (tip.btn.contains(to) || tip.pop.contains(to))) return;
+      if (tip.btn.contains(e.target) || tip.pop.contains(e.target)) hideTip();
+    });
+    document.addEventListener("focusin", function (e) { var b = e.target.closest && e.target.closest(".tip"); if (b && !tip.pinned) showTip(b, false); });
+    document.addEventListener("focusout", function (e) { if (tip.btn && e.target === tip.btn && !tip.pinned) hideTip(); });
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest(".tip");
+      if (b) { e.preventDefault(); if (tip.btn === b && tip.pinned) hideTip(true); else showTip(b, true); return; }
+      if (tip.btn && !tip.pop.contains(e.target)) hideTip(true);
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && tip.btn) hideTip(true); });
+    window.addEventListener("scroll", placeTip, true); window.addEventListener("resize", placeTip);
+    var gl = $("gloss-list");
+    if (gl) gl.innerHTML = Object.keys(GLOSSARY).map(function (k) { var g = GLOSSARY[k]; return '<div class="gloss-item" id="gloss-' + k + '"><dt>' + esc(g.t) + "</dt><dd>" + esc(g.d) + "<br><b>Example.</b> " + esc(g.ex) + "<br><b>For planning.</b> " + esc(g.use) + "</dd></div>"; }).join("");
+  }
+
   /* Margin: loan and rate as typed ("" = none); maintenance in percent, 30 unless the user sets their own. */
   function defaultMargin() { return { loan: "", maint: 30, rate: "" }; }
   var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [], strategy: defaultStrategy(), margin: defaultMargin() };
@@ -341,7 +431,7 @@
   function renderHoldings() {
     var d = derive(), t = $("holdings");
     if (!state.holdings.length) { t.innerHTML = '<tbody><tr><td class="empty">No holdings yet. Add one, import a CSV, or load the example (made-up positions on demo or real tickers, not yours).</td></tr></tbody>'; return; }
-    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th class=\"num\">Weight</th><th>Role</th><th title=\"Your target weight range for this holding, in percent. Leave either end blank.\">Target %</th><th></th></tr></thead><tbody>" +
+    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th class=\"num\" data-tip='weight'>Weight</th><th data-tip='role'>Role</th><th data-tip='target'>Target %</th><th></th></tr></thead><tbody>" +
       state.holdings.map(function (h, i) {
         var r = d.rows[i];
         return "<tr><td><input class=\"holdings-input\" list=\"tickers\" data-f=\"t\" data-i=\"" + i + "\" value=\"" + esc(h.t) + "\" aria-label=\"Ticker\"></td>" +
@@ -441,20 +531,20 @@
     var secs = Object.keys(d.sectors).concat(Object.keys(d.sectorTgt).filter(function (s) { return !(s in d.sectors); })).sort(function (a, b) { return (d.sectors[b] || 0) - (d.sectors[a] || 0); });
     h += "<h3>By sector</h3><div class=\"bars\">" + secs.map(function (s) { return bar(s, d.sectors[s] || 0, L.maxSector / 100, s !== "Unknown" && d.sectors[s] > L.maxSector / 100, d.sectorTgt[s]); }).join("") + "</div>";
     if ((+state.cash) > 0) h += "<p class=\"small-note\">Cash is " + pct((+state.cash) / d.base) + " of the portfolio and counts as zero volatility.</p>";
-    h += "<h3 style=\"margin-top:14px\">Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt>Estimated volatility (annual)</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs " + L.volBudget + "% budget" : "n/a") + "</dd>" +
-      "<dt>Pairs over correlation limit</dt><dd class=\"" + (d.pairs.length ? "amb" : "") + "\">" + d.pairs.length + "</dd>" +
-      "<dt title=\"1 / sum of squared weights, over holdings only. Seven equal holdings give 7; one large holding pulls it down.\">Effective number of positions</dt><dd>" + (d.effN != null ? d.effN.toFixed(2) + " of " + d.rows.filter(function (r) { return r.value > 0; }).length : "n/a") + "</dd>" +
-      "<dt>Groups that move together</dt><dd class=\"" + (d.clusters.some(function (c) { return c.w > L.maxStock / 100; }) ? "amb" : "") + "\">" + (d.clusters.length ? d.clusters.map(function (c) { return esc(c.ts.join(" + ")) + " (" + pct(c.w) + ")"; }).join("; ") : "none") + "</dd></dl>";
+    h += "<h3 style=\"margin-top:14px\">Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt data-tip='vol'>Estimated volatility (annual)</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs " + L.volBudget + "% budget" : "n/a") + "</dd>" +
+      "<dt data-tip='corr'>Pairs over correlation limit</dt><dd class=\"" + (d.pairs.length ? "amb" : "") + "\">" + d.pairs.length + "</dd>" +
+      "<dt data-tip='effN'>Effective number of positions</dt><dd>" + (d.effN != null ? d.effN.toFixed(2) + " of " + d.rows.filter(function (r) { return r.value > 0; }).length : "n/a") + "</dd>" +
+      "<dt data-tip='cluster'>Groups that move together</dt><dd class=\"" + (d.clusters.some(function (c) { return c.w > L.maxStock / 100; }) ? "amb" : "") + "\">" + (d.clusters.length ? d.clusters.map(function (c) { return esc(c.ts.join(" + ")) + " (" + pct(c.w) + ")"; }).join("; ") : "none") + "</dd></dl>";
     if (d.margin.loan > 0) {
       var m = d.margin, secs2 = Object.keys(m.sectorDropToCall).filter(function (s) { return s !== "Unknown"; });
       h += "<h3 style=\"margin-top:14px\">Margin</h3><dl class=\"stats\" style=\"margin-top:10px\">" +
-        "<dt>Equity</dt><dd class=\"" + (m.equity <= 0 ? "neg" : "") + "\">" + usd(m.equity) + "</dd>" +
-        "<dt>Leverage</dt><dd>" + (m.leverage != null ? m.leverage.toFixed(2) + "\u00d7" : "n/a") + "</dd>" +
-        "<dt>Cushion before a call</dt><dd class=\"" + (m.cushion < 0 ? "neg" : "") + "\">" + usd(m.cushion) + "</dd>" +
-        "<dt>Market drop to a margin call</dt><dd class=\"" + (m.dropToCall != null && m.dropToCall < state.limits.ddBudget / 100 ? "amb" : "") + "\">" + (m.dropToCall == null ? "none: cash covers the loan" : m.dropToCall < 0 ? "a call now" : pct(m.dropToCall)) + "</dd>" +
-        "<dt title=\"The drop above divided by your taxable holdings' value-weighted beta to SPY (1 where the data has none).\">Index (SPY) drop to a call</dt><dd>" + (m.indexDropToCall == null ? "n/a" : m.indexDropToCall < 0 ? "a call now" : (m.indexDropToCall >= 1 ? "more than 100%: the index alone cannot bring a call" : pct(m.indexDropToCall)) + " (beta " + m.beta.toFixed(2) + ")") + "</dd>" +
-        "<dt>One sector alone, drop to a call</dt><dd>" + (secs2.length ? secs2.map(function (s) { var x = m.sectorDropToCall[s]; return esc(s) + " " + (x == null ? "none" : x < 0 ? "a call now" : pct(x)); }).join(", ") : "n/a") + "</dd>" +
-        (m.rate > 0 ? "<dt>Interest a year</dt><dd>" + usd(m.interest) + " at " + m.rate + "%</dd>" : "") + "</dl>" +
+        "<dt data-tip='equity'>Equity</dt><dd class=\"" + (m.equity <= 0 ? "neg" : "") + "\">" + usd(m.equity) + "</dd>" +
+        "<dt data-tip='leverage'>Leverage</dt><dd>" + (m.leverage != null ? m.leverage.toFixed(2) + "\u00d7" : "n/a") + "</dd>" +
+        "<dt data-tip='cushion'>Cushion before a call</dt><dd class=\"" + (m.cushion < 0 ? "neg" : "") + "\">" + usd(m.cushion) + "</dd>" +
+        "<dt data-tip='dropToCall'>Market drop to a margin call</dt><dd class=\"" + (m.dropToCall != null && m.dropToCall < state.limits.ddBudget / 100 ? "amb" : "") + "\">" + (m.dropToCall == null ? "none: cash covers the loan" : m.dropToCall < 0 ? "a call now" : pct(m.dropToCall)) + "</dd>" +
+        "<dt data-tip='indexDrop'>Index (SPY) drop to a call</dt><dd>" + (m.indexDropToCall == null ? "n/a" : m.indexDropToCall < 0 ? "a call now" : (m.indexDropToCall >= 1 ? "more than 100%: the index alone cannot bring a call" : pct(m.indexDropToCall)) + " (beta " + m.beta.toFixed(2) + ")") + "</dd>" +
+        "<dt data-tip='sectorDrop'>One sector alone, drop to a call</dt><dd>" + (secs2.length ? secs2.map(function (s) { var x = m.sectorDropToCall[s]; return esc(s) + " " + (x == null ? "none" : x < 0 ? "a call now" : pct(x)); }).join(", ") : "n/a") + "</dd>" +
+        (m.rate > 0 ? "<dt data-tip='interest'>Interest a year</dt><dd>" + usd(m.interest) + " at " + m.rate + "%</dd>" : "") + "</dl>" +
         "<p class=\"small-note\">With a loan, every weight above is a share of your equity (" + usd(m.equity) + "), so they add up to more than 100%. The margin-call math uses taxable holdings only (" + usd(m.mvT) + "), and cash offsets the loan. It assumes one " + m.maint + "% maintenance rate and no forced sales before the call; brokers can raise requirements without notice, so treat the drop to a call as a best case.</p>";
     }
     if (d.assumed) h += "<p class=\"small-note\">Some pairs had no correlation data and were assumed at 0.5.</p>";
@@ -465,7 +555,7 @@
     var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule" && !isTargetFlag(f); }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; }), tg = d.flags.filter(isTargetFlag);
     h += "<h3 style=\"margin-top:14px\">Limit flags</h3>";
     h += lim.length ? '<ul class="flags">' + lim.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
-    if (tg.length) h += "<h3 style=\"margin-top:14px\">Against your targets</h3><ul class=\"flags\">" + tg.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
+    if (tg.length) h += "<h3 style=\"margin-top:14px\" data-tip='target'>Against your targets</h3><ul class=\"flags\">" + tg.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     if (fl.length) h += "<h3 style=\"margin-top:14px\">From filings and your thesis rules</h3><ul class=\"flags\">" + fl.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     el.innerHTML = h;
   }
@@ -756,7 +846,7 @@
       var touch = vol != null ? wiTouch(P, r.px, vol, t) : null;
       return "<tr><td>" + (r.i + 1) + "</td><td>" + (r.side === "sell" ? "Sell" : "Buy") + '</td><td class="num">' + usd2(r.px) + '</td><td class="num">' + sgn(r.px / P - 1) + '</td><td class="num">' + +r.n.toFixed(4) + '</td><td class="num ' + (r.flow < 0 ? "neg" : "pos") + '">' + (r.flow < 0 ? "−" : "+") + usd(Math.abs(r.flow)) + '</td><td class="num">' + +r.shAfter.toFixed(4) + '</td><td class="num">' + (r.avgAfter != null ? usd2(r.avgAfter) : "none") + '</td><td class="num">' + (touch != null ? pct(touch, 0) : "n/a") + "</td></tr>";
     }).join("");
-    var table = '<div class="table-scroll"><table id="wi-lad-table"><thead><tr><th>#</th><th>Side</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Shares</th><th class="num">Cash in (+) or out (−)</th><th class="num">Shares after</th><th class="num">Avg cost after</th><th class="num">Chance price touches it within ' + mo + " mo</th></tr></thead><tbody>" + body + "</tbody></table></div>";
+    var table = '<div class="table-scroll"><table id="wi-lad-table"><thead><tr><th>#</th><th>Side</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Shares</th><th class="num">Cash in (+) or out (−)</th><th class="num">Shares after</th><th class="num">Avg cost after</th><th class="num" data-tip="touch">Chance price touches it within ' + mo + " mo</th></tr></thead><tbody>" + body + "</tbody></table></div>";
     var T = wiTarget(P), newSh = k.sh, newVal = newSh * P;
     var a = afterTrade(c, k.buyCost, (k.bought - k.sold) * P, k.proceeds), B = a.base;
     var wNew = B ? newVal / B : 0, secOld = d.sectors[s.sector] || 0, secNew = B ? (secOld * d.base + (k.bought - k.sold) * P) / B : 0;
@@ -862,19 +952,19 @@
     el.innerHTML = "<h2>What if</h2><p class=\"small-note\" style=\"margin:6px 0 12px\">Drag the sliders to test a target price and a time horizon, or add shares at a price you pick. Nothing here is saved or logged.</p>" +
       '<h3>Price outlook</h3><div class="grid"><div class="col-in">' +
       '<div class="slider-row"><label for="wi-vm">Volatility <output id="wi-vm-out"></output></label><input id="wi-vm" type="range" min="50" max="200" step="5" value="' + wi.vm + '"></div></div>' +
-      '<div class="col-in"><div class="slider-row"><label for="wi-dr">Assumed return <output id="wi-dr-out"></output></label><input id="wi-dr" type="range" min="-30" max="30" step="1" value="' + wi.dr + '"></div></div></div>' +
+      '<div class="col-in"><div class="slider-row"><label for="wi-dr" data-tip="assumedReturn">Assumed return <output id="wi-dr-out"></output></label><input id="wi-dr" type="range" min="-30" max="30" step="1" value="' + wi.dr + '"></div></div></div>' +
       '<div id="wi-fan" style="margin:8px 0 16px"></div>' +
       '<div class="grid"><div class="col-in"><h3>Price scenario</h3>' +
       '<div class="slider-row"><label for="wi-chg">Target price <output id="wi-chg-out"></output></label><input id="wi-chg" type="range" min="-60" max="150" step="1" value="' + Math.round((T / P - 1) * 100) + '"></div>' +
       '<div class="fields" style="margin:8px 0 10px"><div class="field"><label for="wi-tgt">Or type a target price ($)</label><input id="wi-tgt" type="number" min="0" step="0.01" value="' + T.toFixed(2) + '"></div></div>' +
       '<div class="slider-row"><label for="wi-mo">Horizon <output id="wi-mo-out"></output></label><input id="wi-mo" type="range" min="1" max="36" step="1" value="' + wi.months + '"></div>' +
-      '<div class="slider-row"><label for="wi-z">Band width <output id="wi-z-out"></output></label><input id="wi-z" type="range" min="0.5" max="2.5" step="0.5" value="' + wi.z + '"></div>' +
+      '<div class="slider-row"><label for="wi-z" data-tip="band">Band width <output id="wi-z-out"></output></label><input id="wi-z" type="range" min="0.5" max="2.5" step="0.5" value="' + wi.z + '"></div>' +
       '<div id="wi-scen" style="margin-top:12px"></div></div>' +
       '<div class="col-in"><h3>Add shares</h3>' +
       '<div class="fields" style="margin-top:8px"><div class="field"><label for="wi-add">Shares to add</label><input id="wi-add" type="number" min="0" step="any" value="' + esc(wi.addSh) + '"></div>' +
       '<div class="field"><label for="wi-px">At price ($)</label><input id="wi-px" type="number" min="0" step="0.01" value="' + esc(wi.addPx) + '" placeholder="' + P.toFixed(2) + ' (today)"></div></div>' +
       '<label class="check"><input id="wi-cash" type="checkbox"' + (wi.fromCash ? " checked" : "") + '> Pay from cash in this portfolio</label>' +
-      '<label class="check"><input id="wi-margin" type="checkbox"' + (wi.onMargin ? " checked" : "") + '> Borrow on margin</label>' +
+      '<label class="check" data-tip="regT"><input id="wi-margin" type="checkbox"' + (wi.onMargin ? " checked" : "") + '> Borrow on margin</label>' +
       '<div id="wi-addout"></div></div></div>' +
       '<h3 style="margin-top:20px">Buy / sell ladder</h3><p class="small-note" style="margin:4px 0 8px">List the prices you would trade at and how many shares at each. Nothing is placed or saved.</p>' +
       '<div id="wi-lad-in">' + ladderInputsHtml() + '</div><button class="btn ghost small" id="wi-lad-add" type="button">Add a level</button>' +
@@ -986,16 +1076,16 @@
     el.setAttribute("data-sig", sig);
     if (!k.rows.length) { el.innerHTML = '<h2>Portfolio what if</h2><p class="empty">Add holdings with prices to test the portfolio as a whole.</p>'; return; }
     el.innerHTML = '<h2>Portfolio what if</h2><p class="small-note" style="margin:6px 0 12px">Move the whole market, or type a move for any stock, and see the portfolio value, balance and limits afterwards. Then see where that value could go over the next year. Nothing here is saved.</p>' +
-      '<div class="slider-row"><label for="pw-mkt">Whole-market move <output id="pw-mkt-out"></output></label><input id="pw-mkt" type="range" min="-50" max="50" step="1" value="' + pw.mkt + '"></div>' +
-      '<div class="table-scroll"><table id="pw-table"><thead><tr><th>Ticker</th><th class="num" title="Correlation with SPY x stock volatility / SPY volatility">Beta to SPY</th><th class="num" title="The faint number is the modelled move. Type a move to replace it.">Move (%): modelled, or type yours</th><th class="num">Weight</th><th class="num">Value</th><th class="num">Gain or loss vs your cost</th></tr></thead><tbody>' +
+      '<div class="slider-row"><label for="pw-mkt" data-tip="beta">Whole-market move <output id="pw-mkt-out"></output></label><input id="pw-mkt" type="range" min="-50" max="50" step="1" value="' + pw.mkt + '"></div>' +
+      '<div class="table-scroll"><table id="pw-table"><thead><tr><th>Ticker</th><th class="num" data-tip="beta">Beta to SPY</th><th class="num" title="The faint number is the modelled move. Type a move to replace it.">Move (%): modelled, or type yours</th><th class="num">Weight</th><th class="num">Value</th><th class="num">Gain or loss vs your cost</th></tr></thead><tbody>' +
       k.rows.map(function (x, i) { return '<tr data-i="' + i + '"><td>' + esc(x.r.t) + '</td><td class="num" data-c="beta"></td><td class="num" data-c="mv"><input class="holdings-input pw-mv" type="number" step="1" data-t="' + esc(x.r.t) + '" value="' + esc(pw.ov[x.r.t] == null ? "" : pw.ov[x.r.t]) + '" aria-label="Move for ' + esc(x.r.t) + '"></td><td class="num" data-c="w"></td><td class="num" data-c="val"></td><td class="num" data-c="gl"></td></tr>'; }).join("") + "</tbody></table></div>" +
-      '<div class="slider-row"><label for="pw-sc">Stress correlation <output id="pw-sc-out"></output></label><input id="pw-sc" type="range" min="0" max="100" step="5" value="' + pw.sc + '"></div>' +
+      '<div class="slider-row"><label for="pw-sc" data-tip="stress">Stress correlation <output id="pw-sc-out"></output></label><input id="pw-sc" type="range" min="0" max="100" step="5" value="' + pw.sc + '"></div>' +
       '<div id="pw-out"><div id="pw-sum" style="margin-top:12px"></div>' +
       '<p class="small-note" style="margin-top:8px">The market move reaches each stock as beta x the move, a one-factor shortcut from last year\'s data. In a real selloff correlations usually rise, so this can understate the damage. A move you type replaces the modelled one. Stress correlation pulls every pair of correlations toward 1, as happens in a crash, and changes the volatility estimate, the volatility flag and the fan below. It does not change the market move above. Cash does not move. Dividends, taxes and trading costs are not modelled.</p>' +
       '<h3 style="margin-top:20px">Where that value could go</h3><div class="grid"><div class="col-in">' +
       '<div class="slider-row"><label for="pw-vm">Volatility <output id="pw-vm-out"></output></label><input id="pw-vm" type="range" min="50" max="200" step="5" value="' + pw.vm + '"></div>' +
-      '<div class="slider-row"><label for="pw-z">Band width <output id="pw-z-out"></output></label><input id="pw-z" type="range" min="0.5" max="2.5" step="0.5" value="' + pw.z + '"></div></div><div class="col-in">' +
-      '<div class="slider-row"><label for="pw-dr">Assumed return <output id="pw-dr-out"></output></label><input id="pw-dr" type="range" min="-30" max="30" step="1" value="' + pw.dr + '"></div>' +
+      '<div class="slider-row"><label for="pw-z" data-tip="band">Band width <output id="pw-z-out"></output></label><input id="pw-z" type="range" min="0.5" max="2.5" step="0.5" value="' + pw.z + '"></div></div><div class="col-in">' +
+      '<div class="slider-row"><label for="pw-dr" data-tip="assumedReturn">Assumed return <output id="pw-dr-out"></output></label><input id="pw-dr" type="range" min="-30" max="30" step="1" value="' + pw.dr + '"></div>' +
       '<div class="fields" style="margin-top:8px"><div class="field"><label for="pw-tgt">Target portfolio value ($), blank = the scenario value</label><input id="pw-tgt" type="number" min="0" step="100" value="' + esc(pw.tgt) + '"></div></div></div></div>' +
       '<div id="pw-fan" style="margin-top:8px"></div></div>';
     var on = function (id, fn) { $(id).addEventListener("input", function () { fn($(id)); pwUpdate(); }); };
@@ -1267,11 +1357,12 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
-  window.PositionHelper = { evaluate: evaluate };
+  window.PositionHelper = { glossary: GLOSSARY, evaluate: evaluate };
   loadState();
   bindLimits();
   bindStrategy();
   Promise.all([loadData(), loadFilings()]).then(function () {
+    bindTips();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
   });
