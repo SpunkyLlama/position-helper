@@ -55,9 +55,14 @@ async function open(browser, base, csv) {
   if (csv) await importCSV(page, csv);
   return page;
 }
+// Waits for this import's own toast. Waiting for a holdings row is not enough after the first import: the old rows
+// are still there, and FileReader finishes later, so the checks would read the previous import (seen on CI).
 async function importCSV(page, buf) {
+  await page.evaluate(() => { document.getElementById("toast").textContent = ""; });
   await page.setInputFiles("#import-file", { name: "h.csv", mimeType: "text/csv", buffer: Buffer.from(buf) });
-  await page.waitForSelector("#holdings tbody tr td input");
+  // Returns the message as it appeared: an earlier toast's clear timer could blank it before a later read.
+  const h = await page.waitForFunction(() => { const t = document.getElementById("toast").textContent; return /^Imported \d+ holdings/.test(t) && t; });
+  return h.jsonValue();
 }
 const saved = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const holding = async (page, t) => ((await saved(page)).holdings || []).find((h) => h.t === t) || {};
@@ -170,10 +175,9 @@ async function section(name, fn) {
     check("round trip: NVDA comes back as core, 5, 15", back.role === "core" && back.tgtLo === "5" && back.tgtHi === "15", JSON.stringify(back));
     check("round trip: the export of the import is the same file", (await exportText(page)) === out, "the second export differs");
 
-    await importCSV(page, "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\nAAPL,10,100,2025-01-02,taxable,,Growth,,\nMSFT,10,100,2025-01-02,taxable,,banana,2,\nTSLA,10,100,2025-01-02,taxable,,moonshot,,\n");
+    const toast = await importCSV(page, "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\nAAPL,10,100,2025-01-02,taxable,,Growth,,\nMSFT,10,100,2025-01-02,taxable,,banana,2,\nTSLA,10,100,2025-01-02,taxable,,moonshot,,\n");
     check("import: \"Growth\" is read as growth", (await holding(page, "AAPL")).role === "growth", JSON.stringify(await holding(page, "AAPL")));
     check("import: an unknown role is left blank, its target kept", (await holding(page, "MSFT")).role === "" && (await holding(page, "MSFT")).tgtLo === "2", JSON.stringify(await holding(page, "MSFT")));
-    const toast = await page.textContent("#toast");
     check("import: the toast counts the 2 roles left blank", /2 roles?/.test(toast) && /blank/i.test(toast), toast);
     check("csv: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
