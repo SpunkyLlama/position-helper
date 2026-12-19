@@ -98,3 +98,11 @@ node tests/strategy.test.cjs
 ```
 
 Same setup and demo bundle, with the drift fixture. They pin the contract for step 2a of the strategy design: each holding can carry a role (core, growth, income, diversifier, speculative) and a target weight range, and `state.strategy` holds a horizon and sector target ranges. `evaluate()` reports each holding and each targeted sector as under, in or over its target, with one warning per drift, and the Balance panel and Decide tab show those warnings. Old saved state without a strategy must still load and save. Hand-worked cases: NVDA 40% against 5–15% is over, Technology 60% against 15–25% is over, a 10% weight at either edge of its range is in, and Health Care, not held, is under its 5–15% target. The test file's header lists the contract. Of the decisions it left open: a range written backwards (20–10) is read as 10–20, and a weight within a millionth of a percent of an edge counts as on the edge, so it is in. Sector targets saved as an array rather than an object are dropped on load, so they cannot show up as sectors named "0", "1" and so on. After review: target ends outside 0–100 are read as 0 or 100; sector targets match names without case or extra spaces, and a name that matches no sector gets an info note instead of a false "under"; drift is listed under its own "Against your targets" heading on the Balance panel, so "Every limit you set is met" stays true; and Decide shows a stock's sector drift but does not offer the "a balance limit is breached" branch for drift alone. The editing UI and the CSV columns are 2b, not tested here.
+
+## Strategy editing and CSV (step 2b)
+
+```
+node tests/strategy2b.test.cjs
+```
+
+Same setup, with the drift fixture. Checks the Role and Target columns in the Holdings table (after Weight, so the volume and weight columns keep their places and still update), the Strategy panel (horizon, and sector targets picked from the data's sector names, never "Unknown" or one already targeted), and the CSV: export adds `role,target_min,target_max`, an old CSV still imports, a role that is not one of the five is left blank and counted in the toast, and an export of an import gives the same file. Sector targets and the horizon are not in the holdings CSV. Each section runs on its own, so one missing control fails its section by name rather than stopping the run.
