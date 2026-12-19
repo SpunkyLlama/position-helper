@@ -117,6 +117,9 @@ input[type="range"] { padding: 0; border: 0; background: transparent; accent-col
 .check input { width: auto; }
 .stats-table td .sub { font-size: 11px; color: var(--muted); }
 .holdings-input.mv { width: 108px; }
+.holdings-input.tgt { width: 56px; } .tgt-pair { white-space: nowrap; }
+.st-table input { width: 72px; }
+select[data-f="role"] { min-width: 132px; }
 .col-in { min-width: 0; }
 .watch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; margin-top: 12px; }
 .watch-grid .check { margin-top: 0; align-items: flex-start; }

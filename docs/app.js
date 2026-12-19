@@ -8,6 +8,8 @@
   var DEFAULT_LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 };
   var ROLES = ["core", "growth", "income", "diversifier", "speculative"];
   function defaultStrategy() { return { horizon: null, sectorTargets: {} }; }
+  /* A role in any case and with spaces ("Speculative ") as one of the five, or null. */
+  function roleOf(v) { var r = String(v == null ? "" : v).trim().toLowerCase(); return ROLES.indexOf(r) >= 0 ? r : null; }
   var state = { holdings: [], cash: 0, limits: Object.assign({}, DEFAULT_LIMITS), pick: "", hidden: [], strategy: defaultStrategy() };
   var DATA = null, CORR = null, CIDX = {}, HIST = {}, FIL = null;
   var memStore = {};
@@ -202,7 +204,7 @@
       var value = sh * (price || cost);
       invested += value;
       rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value, short: !!(d && d.short), n: d ? d.n : null,
-        role: ROLES.indexOf(String(h.role || "").trim().toLowerCase()) >= 0 ? String(h.role).trim().toLowerCase() : null, tgt: tgtRange(h.tgtLo, h.tgtHi),
+        role: roleOf(h.role), tgt: tgtRange(h.tgtLo, h.tgtHi),
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
     var total = invested + (+p.cash || 0);
@@ -288,7 +290,7 @@
   function renderHoldings() {
     var d = derive(), t = $("holdings");
     if (!state.holdings.length) { t.innerHTML = '<tbody><tr><td class="empty">No holdings yet. Add one, import a CSV, or load the example (made-up positions on demo or real tickers, not yours).</td></tr></tbody>'; return; }
-    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th class=\"num\">Weight</th><th></th></tr></thead><tbody>" +
+    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th class=\"num\">Weight</th><th>Role</th><th title=\"Your target weight range for this holding, in percent. Leave either end blank.\">Target %</th><th></th></tr></thead><tbody>" +
       state.holdings.map(function (h, i) {
         var r = d.rows[i];
         return "<tr><td><input class=\"holdings-input\" list=\"tickers\" data-f=\"t\" data-i=\"" + i + "\" value=\"" + esc(h.t) + "\" aria-label=\"Ticker\"></td>" +
@@ -299,6 +301,9 @@
           "<td><select data-f=\"acct\" data-i=\"" + i + "\" aria-label=\"Account\"><option value=\"taxable\"" + (h.acct !== "ira" ? " selected" : "") + ">Taxable</option><option value=\"ira\"" + (h.acct === "ira" ? " selected" : "") + ">IRA / 401k</option></select></td>" +
           "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"ovr\" data-i=\"" + i + "\" value=\"" + esc(h.ovr) + "\" placeholder=\"" + (r.price && !(+h.ovr > 0) ? r.price.toFixed(2) : "none") + "\" aria-label=\"Price override\"></td>" +
           "<td class=\"num\">" + compact(r.adv) + "</td><td class=\"num\">" + pctSmall(r.advPct) + "</td><td class=\"num\">" + pct(r.w) + "</td>" +
+          "<td><select data-f=\"role\" data-i=\"" + i + "\" aria-label=\"Role\">" + roleOptions(roleOf(h.role)) + "</select></td>" +
+          "<td class=\"tgt-pair\"><input class=\"holdings-input tgt\" type=\"number\" min=\"0\" max=\"100\" step=\"any\" data-f=\"tgtLo\" data-i=\"" + i + "\" value=\"" + esc(h.tgtLo == null ? "" : h.tgtLo) + "\" aria-label=\"Lowest target weight %\"> \u2013 " +
+          "<input class=\"holdings-input tgt\" type=\"number\" min=\"0\" max=\"100\" step=\"any\" data-f=\"tgtHi\" data-i=\"" + i + "\" value=\"" + esc(h.tgtHi == null ? "" : h.tgtHi) + "\" aria-label=\"Highest target weight %\"></td>" +
           "<td><button class=\"btn ghost small\" type=\"button\" data-del=\"" + i + "\" aria-label=\"Remove holding\">×</button></td></tr>";
       }).join("") + "</tbody>";
     Array.prototype.forEach.call(t.querySelectorAll("[data-f]"), function (el) {
@@ -315,6 +320,58 @@
     });
     Array.prototype.forEach.call(t.querySelectorAll("[data-del]"), function (el) {
       el.addEventListener("click", function () { state.holdings.splice(+el.getAttribute("data-del"), 1); saveState(); renderAll(); });
+    });
+  }
+  function roleOptions(sel) {
+    return '<option value=""' + (sel ? "" : " selected") + ">\u2014</option>" + ROLES.map(function (r) { return '<option value="' + r + '"' + (r === sel ? " selected" : "") + ">" + r.charAt(0).toUpperCase() + r.slice(1) + "</option>"; }).join("");
+  }
+
+  /* ============ strategy panel: horizon and sector targets ============ */
+  /* Sectors a target can name: every sector in the price data and every sector held, without "Unknown" and
+     without the ones already targeted (compared as evaluate() compares them, ignoring case and spaces). */
+  function sectorChoices() {
+    var taken = {}, seen = {}, out = [];
+    Object.keys(state.strategy.sectorTargets).forEach(function (s) { taken[secKey(s)] = 1; });
+    var all = (DATA ? Object.keys(DATA.tickers).map(function (t) { return DATA.tickers[t].sector; }) : []).concat(Object.keys(derive().sectors));
+    all.forEach(function (s) { var k = s && secKey(s); if (s && s !== "Unknown" && !taken[k] && !seen[k]) { seen[k] = 1; out.push(s); } });
+    return out.sort();
+  }
+  function renderStPick() {
+    var el = $("st-pick"), keep = el.value, ch = sectorChoices();
+    el.innerHTML = '<option value="">Choose\u2026</option>' + ch.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + "</option>"; }).join("");
+    if (ch.indexOf(keep) >= 0) el.value = keep;
+  }
+  /* Rebuilt only when a target is added or removed, or on load: rebuilding on every edit would move the cursor. */
+  function renderStrategy() {
+    var t = state.strategy.sectorTargets, names = Object.keys(t).sort(), v = function (x) { return esc(x == null ? "" : x); };
+    $("horizon").value = state.strategy.horizon || "";
+    $("sector-targets").innerHTML = names.length ? '<div class="table-scroll"><table class="st-table"><thead><tr><th>Sector</th><th class="num">Min %</th><th class="num">Max %</th><th></th></tr></thead><tbody>' +
+      names.map(function (s) {
+        var a = Array.isArray(t[s]) ? t[s] : [];
+        return '<tr data-s="' + esc(s) + '"><td>' + esc(s) + '</td><td class="num"><input type="number" min="0" max="100" step="any" data-st-lo value="' + v(a[0]) + '" aria-label="' + esc(s) + ' lowest target %"></td>' +
+          '<td class="num"><input type="number" min="0" max="100" step="any" data-st-hi value="' + v(a[1]) + '" aria-label="' + esc(s) + ' highest target %"></td>' +
+          '<td><button class="btn ghost small" type="button" data-st-del aria-label="Remove the ' + esc(s) + ' target">\u00d7</button></td></tr>';
+      }).join("") + "</tbody></table></div>" : '<p class="small-note">No sector targets yet.</p>';
+    renderStPick();
+  }
+  /* A typed end is saved as a number, or "" when blank or not a number. */
+  function stEnd(v) { v = String(v).trim(); var n = parseFloat(v); return v === "" || !isFinite(n) ? "" : n; }
+  function bindStrategy() {
+    $("horizon").addEventListener("change", function () { var v = $("horizon").value; state.strategy.horizon = v === "short" || v === "long" ? v : null; saveState(); renderAll(true); });
+    $("st-add").addEventListener("click", function () {
+      var s = $("st-pick").value; if (!s) { toast("Choose a sector first."); return; }
+      state.strategy.sectorTargets[s] = ["", ""]; saveState(); renderStrategy(); renderAll(true);
+    });
+    var box = $("sector-targets");
+    box.addEventListener("change", function (e) {
+      var tr = e.target.closest("tr[data-s]"), lo = e.target.hasAttribute("data-st-lo"); if (!tr || !(lo || e.target.hasAttribute("data-st-hi"))) return;
+      var s = tr.getAttribute("data-s"), a = (state.strategy.sectorTargets[s] || ["", ""]).slice(0, 2);
+      while (a.length < 2) a.push("");
+      a[lo ? 0 : 1] = stEnd(e.target.value); state.strategy.sectorTargets[s] = a; saveState(); renderAll(true);
+    });
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-st-del]"); if (!b) return;
+      delete state.strategy.sectorTargets[b.closest("tr[data-s]").getAttribute("data-s")]; saveState(); renderStrategy(); renderAll(true);
     });
   }
   function bar(label, w, limit, over) {
@@ -1016,7 +1073,8 @@
 
   /* ============ CSV import/export of holdings ============ */
   function exportCSV() {
-    var csv = "ticker,shares,cost,acquired,account,price_override\n" + state.holdings.map(function (h) { return [q(h.t), h.sh || 0, h.cost || 0, h.acq || "", h.acct || "taxable", h.ovr || ""].join(","); }).join("\n") + "\n";
+    var blank = function (v) { return v == null ? "" : v; };
+    var csv = "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\n" + state.holdings.map(function (h) { return [q(h.t), h.sh || 0, h.cost || 0, h.acq || "", h.acct || "taxable", h.ovr || "", roleOf(h.role) || "", blank(h.tgtLo), blank(h.tgtHi)].join(","); }).join("\n") + "\n";
     try {
       var url = URL.createObjectURL(new Blob([csv], { type: "text/csv" })), a = document.createElement("a");
       a.href = url; a.download = "holdings.csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
@@ -1034,9 +1092,14 @@
     var fr = new FileReader();
     fr.onload = function () {
       var rows = parseCSV(String(fr.result)).filter(function (r) { return r.ticker; });
-      if (!rows.length) { toast("No rows found. Check the header: ticker, shares, cost, acquired, account, price_override."); return; }
-      state.holdings = rows.map(function (r) { return { t: r.ticker.toUpperCase(), sh: r.shares || "", cost: r.cost || "", acq: r.acquired || "", acct: (r.account || "taxable").toLowerCase() === "ira" ? "ira" : "taxable", ovr: r.price_override || "" }; });
-      saveState(); renderAll(); toast("Imported " + rows.length + " holdings.");
+      if (!rows.length) { toast("No rows found. Check the header: ticker, shares, cost, acquired, account, price_override, and optionally role, target_min, target_max."); return; }
+      var badRoles = 0;
+      state.holdings = rows.map(function (r) {
+        var role = roleOf(r.role); if (!role && (r.role || "").trim()) badRoles++;
+        return { t: r.ticker.toUpperCase(), sh: r.shares || "", cost: r.cost || "", acq: r.acquired || "", acct: (r.account || "taxable").toLowerCase() === "ira" ? "ira" : "taxable", ovr: r.price_override || "", role: role || "", tgtLo: r.target_min || "", tgtHi: r.target_max || "" };
+      });
+      saveState(); renderAll();
+      toast("Imported " + rows.length + " holdings." + (badRoles ? " " + badRoles + (badRoles === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (badRoles === 1 ? "it was" : "they were") + " left blank." : ""));
     };
     fr.readAsText(file);
   }
@@ -1050,7 +1113,7 @@
 
   /* ============ wiring ============ */
   function renderAll(skipHoldings) {
-    renderBalance(); renderPStats(); renderPWhatIf();
+    renderBalance(); renderPStats(); renderPWhatIf(); renderStPick();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
@@ -1079,7 +1142,7 @@
     $("cash").value = state.cash || 0;
     $("cash").addEventListener("change", function () { state.cash = Math.max(0, parseFloat($("cash").value) || 0); saveState(); renderAll(true); });
     $("pick").addEventListener("change", function () { state.pick = $("pick").value; saveState(); path = []; current = "start"; renderDecide(); });
-    $("add-row").addEventListener("click", function () { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "" }); saveState(); renderAll(); });
+    $("add-row").addEventListener("click", function () { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "", role: "", tgtLo: "", tgtHi: "" }); saveState(); renderAll(); });
     $("load-example").addEventListener("click", loadExample);
     $("data-file").addEventListener("change", function (e) { Array.prototype.forEach.call(e.target.files, importBundle); e.target.value = ""; });
     $("data-reset").addEventListener("click", function () { Promise.all([clearBundle(), clearFilings()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
@@ -1103,8 +1166,9 @@
   window.PositionHelper = { evaluate: evaluate };
   loadState();
   bindLimits();
+  bindStrategy();
   Promise.all([loadData(), loadFilings()]).then(function () {
-    renderBadge(); renderTickerList(); renderHoldings(); renderBalance(); renderPStats(); renderPWhatIf();
+    renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
   });
 })();
