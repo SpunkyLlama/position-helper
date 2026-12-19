@@ -114,3 +114,11 @@ node tests/clusters.test.cjs
 ```
 
 Same setup, with the drift fixture. Hand-worked: the effective number of positions is 1 / (0.4² + 6 × 0.1²) = 4.55, and stays 4.55 with $100,000 of cash because it counts holdings only; seven equal holdings give 7.00 and one holding 1.00. For clusters the test serves the demo bundle with three correlations raised (AAPL–MSFT 0.90, MSFT–NVDA 0.85, GOOGL–META 0.90; every other pair of the seven is 0.50 or below in the demo), giving NVDA + AAPL + MSFT at 60% (AAPL joins NVDA only through MSFT) and GOOGL + META at 20%. A link needs a correlation above the max pair correlation, as the pair flag does, so at 0.85 MSFT–NVDA no longer links. It also checks the dashed target bands on the Balance bars, the 0% bar for a targeted sector you do not hold, and that a cluster's flag shows on each member's Decide tab. The cluster flag's wording is matched in full: a `[^.]*` pattern would stop at the decimal point in "over 0.8".
+
+## Margin (step 3b)
+
+```
+node tests/margin.test.cjs
+```
+
+The design doc's worked example, built from five holdings of 200 shares at a typed $100 (AAPL and MSFT are Technology): holdings $100,000, loan $50,000, maintenance 30%, tech $40,000 gives equity $50,000, leverage 2.0, cushion $20,000, tech 80% of equity, a market drop to a call of 1 − 50,000 / (0.7 × 100,000) = 28.6% and a tech-only drop of 71.4%. The user's decisions are pinned: every weight is a share of equity when there is a loan ("equity everywhere"; AAPL is 40%, and the warnings say "of your equity"), maintenance defaults to 30%, and a margin-funded buy is checked against Reg T's 50%. Also: no loan changes nothing, cash offsets the loan (42.9% with $10,000 of cash), IRA rows are left out of the call math (a call now when AAPL and MSFT are in an IRA), a loan larger than everything falls back to holdings + cash, beta is checked against the bundle's own correlations and volatilities, the funding boxes exclude each other, and the Portfolio what if shows equity falling 20% on a 10% market fall and a margin call at −30%.
