@@ -32,6 +32,15 @@
        - Weights are the ones evaluate() already computes (share of holdings plus cash).
        - Old saved state (no strategy, no roles) loads, works, and gains strategy { horizon: null,
          sectorTargets: {} } the next time it is saved.
+     Added after review (sections 9 and 10):
+       - A target end below 0 or above 100 is read as 0 or 100. A reversed range (20-10) is read as 10-20.
+       - A sector target matches a sector name without case or extra spaces ("health  care" is Health Care);
+         sectorDrift and its flags use the data's name. A name that matches no sector in the price data gets
+         one { lvl: "info", k: "sectorname", s: name, msg } and no drift.
+       - Drift is a target, not a limit. The Balance panel lists drift under "Against your targets", and
+         "Every limit you set is met" still shows when only targets are off. Decide on a stock shows its own
+         drift and its sector's drift, and drift alone does not offer the "a balance limit is breached" branch.
+       - Not pinned: rows[].tgt ({ lo, hi } after clamping and swapping) is also returned, for 2b's editor.
 
    HOW (one way)
      1. In evaluate(), after rows get their weights: read h.role, h.tgtLo, h.tgtHi for each row and set
@@ -222,6 +231,52 @@ async function saveViaCash(page, v) {
     const saved = await saveViaCash(page, 1000);
     check("array targets: saved as { horizon: \"long\", sectorTargets: {} }", JSON.stringify(saved.strategy) === JSON.stringify({ horizon: "long", sectorTargets: {} }), "got " + JSON.stringify(saved.strategy));
     check("array targets: no page errors", page.errs.length === 0, page.errs.join("; "));
+    await page.context().close();
+  }
+
+  // 9. Sector names match without case or extra spaces; a name that matches no sector is an info note, not drift.
+  //    Target ends outside 0-100 are read as 0 or 100.
+  {
+    const page = await open(browser, base);
+    const odd = { horizon: null, sectorTargets: { "technology ": [15, 25], "Health  care": [5, 15], Tech: [10, 20] } };
+    const r = await evaluate(page, { holdings: fixtureHoldings(), cash: 0, limits: LIMITS, strategy: odd });
+    if (!r.missing) {
+      check("names: sectorDrift uses the data's names", JSON.stringify(r.sectorDrift) === JSON.stringify({ Technology: "over", "Health Care": "under" }), "got " + JSON.stringify(r.sectorDrift));
+      const df = r.flags.filter((f) => f.k === "drift" && f.s).map((f) => f.s).sort();
+      check("names: drift flags for Health Care and Technology only", JSON.stringify(df) === JSON.stringify(["Health Care", "Technology"]), "got " + JSON.stringify(df));
+      const nf = r.flags.filter((f) => f.k === "sectorname");
+      check("names: one info note for \"Tech\"", nf.length === 1 && nf[0].lvl === "info" && nf[0].s === "Tech" && /"Tech"/.test(nf[0].msg), JSON.stringify(nf));
+    }
+    const hold = fixtureHoldings().map((h) => h.t === "NVDA" ? Object.assign({}, h, { tgtLo: "", tgtHi: "-5" }) : h.t === "AAPL" ? Object.assign({}, h, { tgtLo: "150", tgtHi: "" }) : h);
+    const c = await evaluate(page, { holdings: hold, cash: 0, limits: LIMITS });
+    if (!c.missing) {
+      const row = Object.fromEntries(c.rows.map((x) => [x.t, x]));
+      const nf2 = c.flags.find((f) => f.k === "drift" && f.t === "NVDA");
+      check("clamp: NVDA's -5% maximum is read as 0%", row.NVDA.drift === "over" && !!nf2 && /0% maximum target/.test(nf2.msg) && !/-5/.test(nf2.msg), nf2 ? nf2.msg : "no NVDA flag");
+      const af = c.flags.find((f) => f.k === "drift" && f.t === "AAPL");
+      check("clamp: AAPL's 150% minimum is read as 100%", row.AAPL.drift === "under" && !!af && /100% minimum target/.test(af.msg), af ? af.msg : "no AAPL flag");
+    }
+    check("names and clamp: no page errors", page.errs.length === 0, page.errs.join("; "));
+    await page.context().close();
+  }
+
+  // 10. A portfolio whose only problems are drift: limits loose enough that none is broken.
+  //     Balance must still say every limit is met and list drift under its own heading; Decide on NVDA must show
+  //     Technology's drift (NVDA's sector) and must not offer the "a balance limit is breached" branch.
+  {
+    const loose = { maxStock: 100, maxSector: 100, maxCorr: 1, volBudget: 100, ddBudget: 100, addPct: 5 };
+    const page = await open(browser, base, { holdings: planned(), cash: 0, limits: loose, pick: "", hidden: [], strategy: STRATEGY });
+    await page.waitForSelector("#balance .bars");
+    const heads = await page.$$eval("#balance h3", (hs) => hs.map((h) => h.textContent));
+    const txt = await page.textContent("#balance");
+    check("only drift: Balance still says every limit is met", /Every limit you set is met/.test(txt), txt.slice(0, 400));
+    check("only drift: Balance has an \"Against your targets\" heading", heads.includes("Against your targets"), JSON.stringify(heads));
+    await page.click("#t-decide");
+    await page.selectOption("#pick", { label: await page.$$eval("#pick option", (os) => os.map((o) => o.textContent).find((t) => /NVDA/.test(t))) });
+    const af = await page.textContent("#autoflags");
+    check("only drift: Decide on NVDA shows Technology's drift", /Technology[^.]*60\.0%[^.]*target/.test(af), af.slice(0, 400));
+    check("only drift: Decide offers no \"balance limit is breached\" branch", (await page.$("#go-balance")) === null, "the #go-balance button is there");
+    check("only drift: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
   }
 
