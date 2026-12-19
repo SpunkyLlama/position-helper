@@ -92,6 +92,7 @@ details ul { margin: 8px 0 12px; padding-left: 20px; display: flex; flex-directi
 .bar-track { position: relative; height: 14px; background: var(--wash); border-radius: 3px; }
 .bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 3px; }
 .bar-fill.over { background: var(--loss); }
+.margin-fields { margin-top: 12px; }
 .bar-band { position: absolute; top: -3px; bottom: -3px; border: 2px dashed var(--ink); border-radius: 3px; pointer-events: none; }
 .bar-limit { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
 .bar-val { text-align: right; font-family: var(--f-mono); }

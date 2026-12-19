@@ -45,6 +45,11 @@
           <datalist id="tickers"></datalist>
           <div class="table-scroll"><table id="holdings"></table></div>
           <div class="field cash"><label for="cash">Cash in this portfolio ($)</label><input id="cash" type="number" min="0" step="100" value="0"></div>
+          <div class="fields three margin-fields">
+            <div class="field"><label for="m-loan">Margin loan ($)</label><input id="m-loan" type="number" min="0" step="100" placeholder="none"></div>
+            <div class="field"><label for="m-maint">Maintenance (%)</label><input id="m-maint" type="number" min="0" max="99" step="1"></div>
+            <div class="field"><label for="m-rate">Margin interest (%/yr)</label><input id="m-rate" type="number" min="0" step="0.1" placeholder="optional"></div>
+          </div>
           <div class="row-actions">
             <button class="btn ghost small" id="export-csv" type="button">Export CSV</button>
             <label class="btn ghost small filebtn" for="import-file">Import CSV</label>
