@@ -50,7 +50,7 @@
             <label class="btn ghost small filebtn" for="import-file">Import CSV</label>
             <input id="import-file" type="file" accept=".csv,text/csv" hidden>
           </div>
-          <p class="small-note">Tickers need prices in your market-data bundle, which comes from <code>watchlist.csv</code> on your machine. The bundle never leaves it, so your watchlist file can include your real tickers without publishing them if you keep it uncommitted. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override.</p>
+          <p class="small-note">Tickers need prices in your market-data bundle, which comes from <code>watchlist.csv</code> on your machine. The bundle never leaves it, so your watchlist file can include your real tickers without publishing them if you keep it uncommitted. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). An older CSV without the last three still imports.</p>
         </div>
       </div>
       <div class="col">
@@ -64,6 +64,19 @@
             <div class="field"><label for="l-ddBudget">Per-stock drawdown budget (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
           </div>
           <p class="small-note">Defaults are placeholders. Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
+        </div>
+        <div class="panel" id="strategy-panel">
+          <h2>Strategy</h2>
+          <div class="fields" style="margin-top:14px">
+            <div class="field"><label for="horizon">Horizon</label><select id="horizon"><option value="">Not chosen</option><option value="short">Short term</option><option value="long">Long term</option></select></div>
+          </div>
+          <h3 style="margin-top:14px">Sector targets (%)</h3>
+          <div id="sector-targets"></div>
+          <div class="fields" style="margin-top:8px">
+            <div class="field"><label for="st-pick">Add a target for</label><select id="st-pick"></select></div>
+            <div class="field"><label>&nbsp;</label><button class="btn ghost small" id="st-add" type="button">Add sector target</button></div>
+          </div>
+          <p class="small-note">Targets are your plan; limits are your hard rules. A holding's role and target range are set in the Holdings table. Drift from a target shows under "Against your targets" in the Balance check. The horizon is saved for later steps; nothing uses it yet.</p>
         </div>
       </div>
     </div>

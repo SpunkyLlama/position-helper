@@ -3,7 +3,8 @@
 A static web app (GitHub Pages) plus a local Python script that fetches prices.
 
 - **Decide**: a decision tree for a stock you own, with the arithmetic for your position.
-- **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it.
+- **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it. Each position can also carry a role (core, growth, income, diversifier or speculative) and a target weight range.
+- **Strategy** (Portfolio tab): your horizon and target ranges per sector. Targets are your plan, limits are your hard rules: drift from a target is listed under "Against your targets" in the Balance check, apart from the limit flags. The horizon is saved but not used yet.
 - **Screen**: ranks stocks in your watchlist that you don't own by how much they help those limits.
 - **Choose watchlist tickers** (Screen tab): a checklist of every ticker in the loaded bundle. Untick one and it drops out of the candidates table and the watchlist stats. It is saved in your browser. It does not change what the fetch scripts download: for that, edit `watchlist.local.csv`.
 - **Price outlook** (top of What if): a fan chart and table of the low, median and high price after 1 week, 1, 3 and 6 months and 1 year, with the value of your shares at each, and the chance of reaching your target price at each horizon. Two sliders are yours to set: volatility (50-200% of the past year's) and an assumed annual return (default 0). They also drive the Price scenario table below it.
@@ -16,7 +17,7 @@ Learning tool, not financial advice.
 
 ## Privacy and data licensing
 
-- Your shares, cost basis, limits and journal live in your browser's storage and are never sent anywhere. Use Export and Import CSV to move them between devices.
+- Your shares, cost basis, limits and journal live in your browser's storage and are never sent anywhere. Use Export and Import CSV to move them between devices. The CSV carries each holding's role and target range, but not the sector targets or the horizon: set those again on the other device.
 - Prices come from [yfinance](https://pypi.org/project/yfinance/), which is unofficial and says Yahoo's data is for personal use only. So the script runs on **your** machine and writes `out/market-data.json`, which is git-ignored. Never commit or publish it. The repo ships only a synthetic demo bundle.
 
 ## Use it
