@@ -46,9 +46,9 @@
           <div class="table-scroll"><table id="holdings"></table></div>
           <div class="field cash"><label for="cash">Cash in this portfolio ($)</label><input id="cash" type="number" min="0" step="100" value="0"></div>
           <div class="fields three margin-fields">
-            <div class="field"><label for="m-loan">Margin loan ($)</label><input id="m-loan" type="number" min="0" step="100" placeholder="none"></div>
-            <div class="field"><label for="m-maint">Maintenance (%)</label><input id="m-maint" type="number" min="0" max="99" step="1"></div>
-            <div class="field"><label for="m-rate">Margin interest (%/yr)</label><input id="m-rate" type="number" min="0" step="0.1" placeholder="optional"></div>
+            <div class="field"><label for="m-loan" data-tip="loan">Margin loan ($)</label><input id="m-loan" type="number" min="0" step="100" placeholder="none"></div>
+            <div class="field"><label for="m-maint" data-tip="maint">Maintenance (%)</label><input id="m-maint" type="number" min="0" max="99" step="1"></div>
+            <div class="field"><label for="m-rate" data-tip="interest">Margin interest (%/yr)</label><input id="m-rate" type="number" min="0" step="0.1" placeholder="optional"></div>
           </div>
           <div class="row-actions">
             <button class="btn ghost small" id="export-csv" type="button">Export CSV</button>
@@ -62,18 +62,18 @@
         <div class="panel">
           <h2>Balance limits</h2>
           <div class="fields" style="margin-top:14px">
-            <div class="field"><label for="l-maxStock">Max per stock (%)</label><input id="l-maxStock" type="number" min="1" max="100" step="1"></div>
-            <div class="field"><label for="l-maxSector">Max per sector (%)</label><input id="l-maxSector" type="number" min="1" max="100" step="1"></div>
-            <div class="field"><label for="l-maxCorr">Max pair correlation</label><input id="l-maxCorr" type="number" min="0" max="1" step="0.05"></div>
-            <div class="field"><label for="l-volBudget">Portfolio volatility budget (%/yr)</label><input id="l-volBudget" type="number" min="1" max="100" step="1"></div>
-            <div class="field"><label for="l-ddBudget">Per-stock drawdown budget (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-maxStock" data-tip="maxStock">Max per stock (%)</label><input id="l-maxStock" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-maxSector" data-tip="maxSector">Max per sector (%)</label><input id="l-maxSector" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-maxCorr" data-tip="corr">Max pair correlation</label><input id="l-maxCorr" type="number" min="0" max="1" step="0.05"></div>
+            <div class="field"><label for="l-volBudget" data-tip="vol">Portfolio volatility budget (%/yr)</label><input id="l-volBudget" type="number" min="1" max="100" step="1"></div>
+            <div class="field"><label for="l-ddBudget" data-tip="drawdown">Per-stock drawdown budget (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
           </div>
           <p class="small-note">Defaults are placeholders. Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
         </div>
         <div class="panel" id="strategy-panel">
           <h2>Strategy</h2>
           <div class="fields" style="margin-top:14px">
-            <div class="field"><label for="horizon">Horizon</label><select id="horizon"><option value="">Not chosen</option><option value="short">Short term</option><option value="long">Long term</option></select></div>
+            <div class="field"><label for="horizon" data-tip="horizon">Horizon</label><select id="horizon"><option value="">Not chosen</option><option value="short">Short term</option><option value="long">Long term</option></select></div>
           </div>
           <h3 style="margin-top:14px">Sector targets (%)</h3>
           <div id="sector-targets"></div>
@@ -88,6 +88,11 @@
     <div class="panel" id="balance"></div>
     <div class="panel" id="pstats"></div>
     <div class="panel" id="pwhatif"></div>
+    <details class="panel" id="glossary">
+      <summary>Terms used in this app</summary>
+      <p class="small-note" style="margin-top:8px">The same definitions as the <span aria-hidden="true">?</span> icons beside each number, with a worked example and what each one is for when you plan. Examples use round numbers; your own figures are on the panels above.</p>
+      <dl class="gloss" id="gloss-list"></dl>
+    </details>
   </section>
 
   <!-- DECIDE -->
