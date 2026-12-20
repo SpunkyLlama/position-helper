@@ -16,7 +16,7 @@
        sectorTargets  { "Technology": [15, 25], ... }, percent, both ends given. Saved as anything but a
                       plain object (an array, a string), it loads as {}.
      window.PositionHelper.evaluate({ holdings, cash, limits, strategy })
-       strategy is optional. Missing means { horizon: null, sectorTargets: {} }.
+       strategy is optional. Missing means { horizon: null, sectorTargets: {}, etfSplits: {} } (etfSplits added in step 3c).
        returns everything it returns today, plus:
          rows[].role     the role in lower case, or null when blank or not one of the five
          rows[].drift    "under" | "in" | "over", or null when the holding has no target at all
@@ -31,7 +31,7 @@
        - Only tgtLo given: under or in. Only tgtHi given: in or over.
        - Weights are the ones evaluate() already computes (share of holdings plus cash).
        - Old saved state (no strategy, no roles) loads, works, and gains strategy { horizon: null,
-         sectorTargets: {} } the next time it is saved.
+         sectorTargets: {}, etfSplits: {} } the next time it is saved.
      Added after review (sections 9 and 10):
        - A target end below 0 or above 100 is read as 0 or 100. A reversed range (20-10) is read as 10-20.
        - A sector target matches a sector name without case or extra spaces ("health  care" is Health Care);
@@ -193,7 +193,7 @@ async function saveViaCash(page, v) {
     const txt = await page.textContent("#balance");
     check("old state: no drift text on the Balance panel", !/target/i.test(txt), txt.slice(0, 300));
     const saved = await saveViaCash(page, 1000);
-    check("old state: saved strategy is { horizon: null, sectorTargets: {} }", JSON.stringify(saved.strategy) === JSON.stringify({ horizon: null, sectorTargets: {} }), "got " + JSON.stringify(saved.strategy));
+    check("old state: saved strategy is { horizon: null, sectorTargets: {}, etfSplits: {} }", JSON.stringify(saved.strategy) === JSON.stringify({ horizon: null, sectorTargets: {}, etfSplits: {} }), "got " + JSON.stringify(saved.strategy));
     check("old state: holdings kept", saved.holdings && saved.holdings.length === 7, "got " + JSON.stringify(saved.holdings && saved.holdings.length));
     check("old state: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
@@ -215,7 +215,7 @@ async function saveViaCash(page, v) {
     const saved = await saveViaCash(page, 1000);
     const nv = (saved.holdings || []).find((h) => h.t === "NVDA") || {};
     check("saved strategy: a save keeps NVDA's role and target", nv.role === "core" && nv.tgtLo === "5" && nv.tgtHi === "15", JSON.stringify(nv));
-    check("saved strategy: a save keeps the strategy", JSON.stringify(saved.strategy) === JSON.stringify(STRATEGY), "got " + JSON.stringify(saved.strategy));
+    check("saved strategy: a save keeps the strategy", JSON.stringify(saved.strategy) === JSON.stringify(Object.assign({}, STRATEGY, { etfSplits: {} })), "got " + JSON.stringify(saved.strategy));
     check("saved strategy: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
   }
@@ -229,7 +229,7 @@ async function saveViaCash(page, v) {
     const txt = await page.textContent("#balance");
     check("array targets: no drift text on the Balance panel", !/target/i.test(txt), txt.slice(0, 300));
     const saved = await saveViaCash(page, 1000);
-    check("array targets: saved as { horizon: \"long\", sectorTargets: {} }", JSON.stringify(saved.strategy) === JSON.stringify({ horizon: "long", sectorTargets: {} }), "got " + JSON.stringify(saved.strategy));
+    check("array targets: saved as { horizon: \"long\", sectorTargets: {}, etfSplits: {} }", JSON.stringify(saved.strategy) === JSON.stringify({ horizon: "long", sectorTargets: {}, etfSplits: {} }), "got " + JSON.stringify(saved.strategy));
     check("array targets: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
   }
