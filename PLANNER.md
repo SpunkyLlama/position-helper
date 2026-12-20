@@ -1,0 +1,88 @@
+# Planner: Position Decision Helper
+
+The plan's goals, steps and tasks, kept in the repo so any session can pick the work up. Merged PRs are the record
+of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
+what-if"); this file is the working copy of its build plan.
+
+As of 2026-12-20: `main` at `0ed843d`. All 19 browser suites pass (618 checks), and CI runs them on every PR.
+
+## How the work runs
+
+- The owner decides and reviews; Claude builds (since 2026-12-19). Claude asks before a push or a PR, and the
+  owner merges with a merge commit, never a squash.
+- Each change is one PR with two commits: the tests first (red before the build), then the build.
+- A PR says plainly what was tested and what was not.
+- Tiers follow the session-rules skill (haiku, low, medium, high). No step is dispatched to a builder session yet:
+  the repo has no `.claude/dispatch.json` and is not on the owner's dispatch list.
+
+## Goals
+
+| # | Goal | Done when | Status |
+|---|---|---|---|
+| G1 | **Where is my portfolio now?** Value, weights, sectors, correlation, volatility, against the user's limits | Every limit, including per-stock limits inside ETFs, is checked on share of equity | Mostly done; per-stock limits inside ETFs wait on 3d |
+| G2 | **What is each position for, and is it doing that job?** A role and target per holding, drift from the plan | Roles, targets and drift are shown, and investor lenses compare the portfolio with known styles | Roles and drift done (2a, 2b); lenses are step 7 |
+| G3 | **What happens if I add or remove shares?** Before and after for any buy, sell or new ticker | Test changes covers every measure, and one position's plans (hold, trim, add, exit) sit side by side | Test changes done (4a, 4b); plans are step 5 |
+| G4 | **Usable by other people**, each with their own data in their own browser | A first-run step asks for limits, maintenance and horizon, and price data works without Python | Not started; Python stays the route for now |
+
+## Steps
+
+| Step | What | Goal | Tier | Needs | Status |
+|---|---|---|---|---|---|
+| 1 | `evaluate()`, one pure function for every measure | all | | | Done: #18, #21 |
+| 2a | Roles, target ranges, drift | G2 | | 1 | Done: #28, #29 |
+| 2b | Editing roles, targets and the strategy; CSV columns | G2 | | 2a | Done: #30 |
+| 3a | Effective number of positions, correlated clusters, target bands | G1 | | 2a | Done: #31 |
+| 3b | Margin: loan, leverage, drop to a call, Reg T | G1 | | 2a | Done: #32 |
+| 4a | `applyChanges()` and the five ways to fund a buy | G3 | | 1 | Done: #35 |
+| 4b | Test changes panel, tax note, plain labels | G3 | | 4a, 2a, 3a, 3b | Done: #36, then #37, #38 |
+| 3c | Typed ETF sector split | G1 | | 2a | Done: #40 |
+| — | Latest close beside a typed price | G1 | | | Done: #39 |
+| **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | **Next** |
+| 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | To do |
+| 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | To do |
+| 6 | Merging CSV import: update holdings without wiping roles, targets and splits | G4 | medium | 2b | To do |
+| 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | To do |
+| 9 | Browser API key route for price data | G4 | high | 8 | Later: needed for long-term use by others |
+| 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
+
+## Tasks
+
+### 3d: N-PORT look-through (next)
+
+- [ ] Decide with the owner how to match N-PORT holdings to tickers. N-PORT lists issuer name and CUSIP, not ticker;
+      the plan matches watchlist tickers where it can and groups the rest as other.
+- [ ] Save one public N-PORT filing as a test sample, so the parser test runs with no network.
+- [ ] Red tests: the parser on the sample; overlap ("NVDA 4% direct + 3% via QQQ"); the per-stock limit on the
+      combined weight; the filing date shown.
+- [ ] Build `scripts/fetch_etf_holdings.py`, which writes `out/etf-holdings.json` with the as-of date and top
+      holdings. Read sec.gov's `robots.txt` first, and send the SEC's required User-Agent without personal details.
+- [ ] Add the Python test as its own step in `.github/workflows/tests.yml`. Python tests are named there one by
+      one; browser suites are picked up by a glob.
+- [ ] App: load the holdings file, show overlap, and check per-stock limits on the combined figure. Where a fund
+      has both, decide whether N-PORT data replaces the typed sector split.
+
+### 7: Investor lenses
+
+- [ ] The owner writes or approves each lens's rules (for example Buffett-style: 5 to 15 holdings, top 5 at 60% or
+      more, no margin).
+- [ ] Red tests: Buffett-style on the drift fixture passes; a margin loan fails it; missing filings give unknown,
+      never pass.
+- [ ] A `LENSES` table, a pass and miss summary on the Portfolio tab, and one row per lens in Test changes.
+
+### 5: Compare plans for one position
+
+- [ ] Red tests: hold, trim, add and exit for one holding, each through `applyChanges()` and `evaluate()`.
+- [ ] Columns side by side on the Decide tab, with no blended score.
+
+### Open questions and loose ends
+
+- [ ] Shares bought on Feb 29 turn long-term on Mar 2 the next year; a tax adviser might say Mar 1. Confirm, then
+      add a test.
+- [ ] The `watchlist-update` branch has 2 unmerged commits (LULU, MDT and ENPH sectors, and Medtronic's name). Open
+      a PR, or drop it.
+- [ ] Options delta: back it out of the premium, or have the user type it. Decide when step 10 starts.
+- [ ] ETF sector splits are not in the holdings CSV, and neither are sector targets. Add both in step 6?
+- [ ] Look at the latest-close note and the ETF splits panel on screen, in light and dark mode. The tests check
+      only the DOM and text.
+- [ ] Delete the merged local branches `claude/etf-sector-split` and `claude/override-close-note` when the owner
+      says so.
