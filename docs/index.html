@@ -81,7 +81,15 @@
             <div class="field"><label for="st-pick">Add a target for</label><select id="st-pick"></select></div>
             <div class="field"><label>&nbsp;</label><button class="btn ghost small" id="st-add" type="button">Add sector target</button></div>
           </div>
-          <p class="small-note">Targets are your plan; limits are your hard rules. A holding's role and target range are set in the Holdings table. Drift from a target shows under "Against your targets" in the Balance check. The horizon is saved for later steps; nothing uses it yet.</p>
+          <h3 style="margin-top:14px" data-tip="etfSplit">ETF sector splits (%)</h3>
+          <div id="etf-splits"></div>
+          <div class="fields" style="margin-top:8px">
+            <div class="field"><label for="sp-ticker">Fund</label><select id="sp-ticker"></select></div>
+            <div class="field"><label for="sp-sector">Sector</label><select id="sp-sector"></select></div>
+            <div class="field"><label for="sp-pct">Share %</label><input id="sp-pct" type="number" min="0" max="100" step="any"></div>
+            <div class="field"><label>&nbsp;</label><button class="btn ghost small" id="sp-add" type="button">Add to split</button></div>
+          </div>
+          <p class="small-note">Targets are your plan; limits are your hard rules. A holding's role and target range are set in the Holdings table. Drift from a target shows under "Against your targets" in the Balance check. An ETF's split spreads its weight over the sectors you type, from its fact sheet; the part you leave out stays in its own sector. The horizon is saved for later steps; nothing uses it yet.</p>
         </div>
       </div>
     </div>

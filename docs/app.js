@@ -7,7 +7,7 @@
   /* ============ state ============ */
   var DEFAULT_LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 };
   var ROLES = ["core", "growth", "income", "diversifier", "speculative"];
-  function defaultStrategy() { return { horizon: null, sectorTargets: {} }; }
+  function defaultStrategy() { return { horizon: null, sectorTargets: {}, etfSplits: {} }; }
   /* A role in any case and with spaces ("Speculative ") as one of the five, or null. */
   function roleOf(v) { var r = String(v == null ? "" : v).trim().toLowerCase(); return ROLES.indexOf(r) >= 0 ? r : null; }
   /* Definitions for the "?" icons and the Terms list. Each has a definition (d), a worked example (ex) that matches
@@ -22,6 +22,7 @@
     corr: { t: "Move together (correlation)", d: "How closely two stocks' daily returns moved together over the last year: from −1 (opposite) through 0 (unrelated) to 1 (in lockstep). Pairs above your \"two stocks count as one bet\" setting are flagged.", ex: "AAPL and MSFT at 0.90 mostly rise and fall on the same days, so holding both is closer to one bet than two.", use: "Lower is more diversification. Weigh a new stock partly by its correlation with what you already hold." },
     vol: { t: "Typical swing (volatility)", d: "How much a price, or the whole portfolio, typically swings in a year (the annualised standard deviation of returns). The portfolio figure combines each stock's volatility with the correlations between them.", ex: "20% volatility on $100,000 means a typical year ends within about ±$20,000 of where it started, and about one year in three ends outside that.", use: "Set the budget to the swing you could sit through without selling." },
     drawdown: { t: "Fall from a peak (drawdown)", d: "The fall from a peak to the lowest point after it. Your review point is the largest fall in one stock you accept before reviewing it.", ex: "MSFT fell 37% peak to trough in the last year: past a 35% review point, so it is flagged.", use: "Decide ahead of time which fall makes you re-check the thesis, so the decision is not made in a panic." },
+    etfSplit: { t: "ETF sector split", d: "How a fund's money is spread across sectors, typed from the fund's fact sheet. The app spreads the fund's weight over those sectors; any part you leave out stays in the fund's own sector.", ex: "SPY at 20% of the portfolio with 30% in Technology adds 6% to Technology; the other 14% stays in Broad Index.", use: "Type the biggest sectors from the fund's fact sheet, so your sector limits and targets see the tech inside an index fund. Fact sheets change, so check them now and then." },
     effN: { t: "Acts like N equal holdings (effective number of positions)", d: "How many equal-sized holdings your portfolio behaves like: 1 ÷ the sum of each holding's squared weight. Cash is left out.", ex: "NVDA at 40% and six holdings at 10%: 1 ÷ (0.4² + 6 × 0.1²) = 4.55 of 7. Seven equal holdings would give 7.00.", use: "Well below your number of holdings means one or two positions dominate. Adding small new names barely helps until the big one is trimmed." },
     cluster: { t: "Groups that move together", d: "Holdings linked by a correlation over your \"two stocks count as one bet\" setting, chained: if A moves with B and B with C, all three are one group even when A and C are not linked. A group over your per-stock limit is flagged as one bet.", ex: "AAPL–MSFT at 0.90 and MSFT–NVDA at 0.85 make NVDA + AAPL + MSFT one group at 60.0%, over a 10% limit.", use: "Size a group as one position: buying more of any member adds to the same bet." },
     loan: { t: "Margin loan", d: "Money borrowed from your broker against your holdings (the debit balance). Leave it blank if you do not borrow.", ex: "Buying $100,000 of stock with $50,000 of your own money means a $50,000 loan.", use: "With a loan, the Balance check adds a Margin section and every weight becomes a share of your equity." },
@@ -120,6 +121,8 @@
     if (!x || typeof x !== "object") return out;
     if (x.horizon === "short" || x.horizon === "long") out.horizon = x.horizon;
     if (x.sectorTargets && typeof x.sectorTargets === "object" && !Array.isArray(x.sectorTargets)) out.sectorTargets = x.sectorTargets;
+    if (x.etfSplits && typeof x.etfSplits === "object" && !Array.isArray(x.etfSplits))
+      Object.keys(x.etfSplits).forEach(function (t) { var v = x.etfSplits[t]; if (v && typeof v === "object" && !Array.isArray(v)) out.etfSplits[t] = v; });
     return out;
   }
   /* Step 4a: apply a list of changes to a copy of the portfolio. Pure: the inputs are never changed. Prices follow
@@ -344,6 +347,24 @@
   /* Flags about your own targets, not your limits: drift, and a sector target whose name matches no sector. */
   function isTargetFlag(f) { return f.k === "drift" || f.k === "sectorname"; }
   function driftMsg(name, w, d, g, of) { return name + " is " + pct(w) + " " + (of || "of the portfolio") + ", " + (d === "under" ? "under" : "over") + " your " + tgtText(g) + "."; }
+  /* Step 3c: an ETF's typed sector split, { Sector: percent }, for ticker t. Blank, negative and non-number shares are
+     dropped; shares adding up to more than 100% are scaled down to 100%. Returns { parts: [[sector, fraction]], sum }
+     (sum in percent, as typed), or null when the ticker has no usable split. */
+  function splitOf(splits, t) {
+    var x = splits && splits[t], parts = [], sum = 0;
+    if (!x || typeof x !== "object") return null;
+    Object.keys(x).forEach(function (k) { var v = parseFloat(x[k]); if (isFinite(v) && v > 0) { parts.push([k, v]); sum += v; } });
+    if (!parts.length) return null;
+    var div = Math.max(100, sum);
+    return { parts: parts.map(function (q) { return [q[0], q[1] / div]; }), sum: sum };
+  }
+  /* Adds amount (a weight or a dollar value) to acc by sector: over the split's sectors when there is one, with the
+     untyped rest in the holding's own sector. Every sector total in the app goes through here, so they agree. */
+  function addSector(acc, sector, amount, sp) {
+    var rest = 1;
+    if (sp) sp.parts.forEach(function (q) { acc[q[0]] = (acc[q[0]] || 0) + amount * q[1]; rest -= q[1]; });
+    if (rest > 1e-12) acc[sector] = (acc[sector] || 0) + amount * rest;
+  }
   function evaluate(p) {
     var L = Object.assign({}, DEFAULT_LIMITS, p.limits), rows = [], invested = 0;
     (p.holdings || []).forEach(function (h, idx) {
@@ -358,7 +379,8 @@
         role: roleOf(h.role), tgt: tgtRange(h.tgtLo, h.tgtHi),
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
-    var total = invested + (+p.cash || 0);
+    var total = invested + (+p.cash || 0), splits = (p.strategy || {}).etfSplits;
+    rows.forEach(function (r) { r.split = splitOf(splits, r.t); });
     /* Equity everywhere: with a loan, every weight is a share of equity (holdings + cash - loan). With no loan, or
        when the loan is larger than everything (equity at or below 0), weights stay shares of holdings + cash. */
     var mg = p.margin || {}, loan = Math.max(0, parseFloat(mg.loan) || 0), maint = okMaint(mg.maint) ? +mg.maint / 100 : 0.3, rate = Math.max(0, parseFloat(mg.rate) || 0);
@@ -366,13 +388,17 @@
     rows.forEach(function (r) { r.w = base ? r.value / base : 0; r.drift = drift(r.w, r.tgt); });
     var OF = base !== total ? "of your equity" : "of the portfolio";
     var sectors = {};
-    rows.forEach(function (r) { sectors[r.sector] = (sectors[r.sector] || 0) + r.w; });
+    rows.forEach(function (r) { addSector(sectors, r.sector, r.w, r.split); });
     var assumed = false;
     var pv = portVol(rows.map(function (r) { return { t: r.t, w: r.w, vol: r.vol }; }), function () { assumed = true; });
     var flags = [];
     rows.forEach(function (r) {
       if (r.w > L.maxStock / 100) flags.push({ lvl: "bad", k: "stock", t: r.t, msg: r.t + " is " + pct(r.w) + " " + OF + ", over your " + L.maxStock + "% per-stock limit." });
       if (r.maxdd != null && -r.maxdd > L.ddBudget / 100) flags.push({ lvl: "warn", k: "dd", t: r.t, msg: r.t + " fell " + pct(-r.maxdd, 0) + " peak to trough in the last year, past your " + L.ddBudget + "% review point." });
+    });
+    var splitSeen = {};
+    rows.forEach(function (r) {
+      if (r.split && r.split.sum > 100 && !splitSeen[r.t]) { splitSeen[r.t] = 1; flags.push({ lvl: "warn", k: "split", t: r.t, msg: r.t + "'s sector split adds up to " + +r.split.sum.toFixed(2) + "%, so each share is scaled down to make 100%. Check the split in the Strategy panel." }); }
     });
     Object.keys(sectors).forEach(function (s) {
       if (s !== "Unknown" && sectors[s] > L.maxSector / 100) flags.push({ lvl: "bad", k: "sector", s: s, msg: s + " is " + pct(sectors[s]) + " " + OF + ", over your " + L.maxSector + "% sector limit." });
@@ -381,7 +407,7 @@
        as a broker's debit balance does. A call comes when account equity falls under maint x taxable holdings:
        mvT(1 - d)(1 - maint) = loan - cash, so d = 1 - debit / ((1 - maint) mvT). */
     var cashN = +p.cash || 0, mvT = 0, secT = {}, bSum = 0;
-    rows.forEach(function (r) { if (r.acct !== "ira" && r.value > 0) { mvT += r.value; secT[r.sector] = (secT[r.sector] || 0) + r.value; var b = r.hasData ? pwBeta(r.t) : null; bSum += r.value * (b == null ? 1 : b); } });
+    rows.forEach(function (r) { if (r.acct !== "ira" && r.value > 0) { mvT += r.value; addSector(secT, r.sector, r.value, r.split); var b = r.hasData ? pwBeta(r.t) : null; bSum += r.value * (b == null ? 1 : b); } });
     var debit = loan - cashN, acctEquity = mvT + cashN - loan, cushion = acctEquity - maint * mvT;
     var dropToCall = loan > 0 && debit > 0 && mvT > 0 ? 1 - debit / ((1 - maint) * mvT) : null, beta = mvT > 0 ? bSum / mvT : null;
     var sectorDropToCall = {};
@@ -545,6 +571,63 @@
           '<td><button class="btn ghost small" type="button" data-st-del aria-label="Remove the ' + esc(s) + ' target">\u00d7</button></td></tr>';
       }).join("") + "</tbody></table></div>" : '<p class="small-note">No sector targets yet.</p>';
     renderStPick();
+    renderSplits();
+  }
+  /* Step 3c: ETF sector splits, one per ticker. Rebuilt only when a sector is added or removed, or on load. */
+  function renderSplits() {
+    var S = state.strategy.etfSplits, ts = Object.keys(S).sort(), rows = "";
+    ts.forEach(function (t) {
+      var x = S[t];
+      Object.keys(x).sort().forEach(function (s) {
+        rows += '<tr data-t="' + esc(t) + '" data-s="' + esc(s) + '"><td>' + esc(t) + "</td><td>" + esc(s) + '</td><td class="num"><input type="number" min="0" max="100" step="any" data-sp-pct value="' + esc(x[s] == null ? "" : x[s]) + '" aria-label="' + esc(t) + " share in " + esc(s) + ' %"></td>' +
+          '<td><button class="btn ghost small" type="button" data-sp-del aria-label="Remove ' + esc(s) + " from the " + esc(t) + ' split">\u00d7</button></td></tr>';
+      });
+    });
+    $("etf-splits").innerHTML = ts.length ? '<div class="table-scroll"><table class="st-table"><thead><tr><th>Fund</th><th>Sector</th><th class="num">Share %</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div><ul class="small-note">' + splitNotes() + "</ul>" :
+      '<p class="small-note">No ETF splits yet.</p>';
+    renderSpPick();
+  }
+  /* The fund choice lists held tickers; the sector choice lists every sector in the price data. */
+  function renderSpPick() {
+    var tk = $("sp-ticker"), sc = $("sp-sector"), keepT = tk.value, keepS = sc.value, seen = {}, held = [], secs = {};
+    state.holdings.forEach(function (h) { var t = (h.t || "").toUpperCase(); if (t && !seen[t]) { seen[t] = 1; held.push(t); } });
+    held.sort();
+    if (DATA) Object.keys(DATA.tickers).forEach(function (t) { var s = DATA.tickers[t].sector; if (s && s !== "Unknown") secs[s] = 1; });
+    tk.innerHTML = '<option value="">Choose\u2026</option>' + held.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t) + "</option>"; }).join("");
+    sc.innerHTML = '<option value="">Choose\u2026</option>' + Object.keys(secs).sort().map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + "</option>"; }).join("");
+    if (held.indexOf(keepT) >= 0) tk.value = keepT;
+    if (secs[keepS]) sc.value = keepS;
+  }
+  function bindSplits() {
+    var S = function () { return state.strategy.etfSplits; };
+    $("sp-add").addEventListener("click", function () {
+      var t = $("sp-ticker").value, s = $("sp-sector").value, v = stEnd($("sp-pct").value);
+      if (!t || !s) { toast("Choose a fund and a sector first."); return; }
+      if (v === "" || !(v > 0)) { toast("Type a share above 0%."); return; }
+      (S()[t] = S()[t] || {})[s] = Math.min(v, 100); $("sp-pct").value = ""; saveState(); renderSplits(); renderAll(true);
+    });
+    var box = $("etf-splits");
+    box.addEventListener("change", function (e) {
+      var tr = e.target.closest("tr[data-t]"); if (!tr || !e.target.hasAttribute("data-sp-pct")) return;
+      var t = tr.getAttribute("data-t"), s = tr.getAttribute("data-s"); if (!S()[t]) return;
+      S()[t][s] = stEnd(e.target.value); saveState(); renderAll(true);
+      /* Only the notes are redrawn, so the cursor stays in its input. */
+      var ul = box.querySelector("ul"); if (ul) ul.innerHTML = splitNotes();
+    });
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-sp-del]"); if (!b) return;
+      var tr = b.closest("tr[data-t]"), t = tr.getAttribute("data-t");
+      if (S()[t]) { delete S()[t][tr.getAttribute("data-s")]; if (!Object.keys(S()[t]).length) delete S()[t]; }
+      saveState(); renderSplits(); renderAll(true);
+    });
+  }
+  /* One line per fund: how much is typed, and where the rest stays. */
+  function splitNotes() {
+    var S = state.strategy.etfSplits;
+    return Object.keys(S).sort().map(function (t) {
+      var own = DATA && DATA.tickers[t] ? DATA.tickers[t].sector : "Unknown", sp = splitOf(S, t), sum = sp ? +sp.sum.toFixed(2) : 0;
+      return "<li>" + esc(t) + ": " + sum + "% typed" + (sum < 100 ? "; the other " + +(100 - sum).toFixed(2) + "% stays in " + esc(own) + "." : sum > 100 ? ", more than 100%, so each share is scaled down." : ".") + "</li>";
+    }).join("");
   }
   /* A typed end is saved as a number, or "" when blank or not a number. */
   function stEnd(v) { v = String(v).trim(); var n = parseFloat(v); return v === "" || !isFinite(n) ? "" : n; }
@@ -1323,7 +1406,7 @@
     var m = d.margin; k.loan = m.loan; k.equity2 = k.total2 - m.loan; k.base2 = m.loan > 0 && k.equity2 > 0 ? k.equity2 : k.total2;
     k.mvT2 = 0; k.rows.forEach(function (x) { if (x.r.acct !== "ira") k.mvT2 += x.v2; });
     k.call = m.loan > 0 && k.mvT2 > 0 && k.mvT2 + cash - m.loan < m.maint / 100 * k.mvT2;
-    k.rows.forEach(function (x) { x.w2 = k.base2 ? x.v2 / k.base2 : 0; k.sectors[x.r.sector] = (k.sectors[x.r.sector] || 0) + x.w2; k.items.push({ t: x.r.t, w: x.w2, vol: x.r.vol }); });
+    k.rows.forEach(function (x) { x.w2 = k.base2 ? x.v2 / k.base2 : 0; addSector(k.sectors, x.r.sector, x.w2, x.r.split); k.items.push({ t: x.r.t, w: x.w2, vol: x.r.vol }); });
     k.pv2 = portVol(k.items, null, pw.sc / 100); k.pvAll = portVol(k.items, null, 1);
     k.ac0 = avgCorr(k.items, 0); k.ac1 = avgCorr(k.items, pw.sc / 100);
     return k;
@@ -1601,7 +1684,7 @@
 
   /* ============ wiring ============ */
   function renderAll(skipHoldings) {
-    renderBalance(); renderPStats(); renderPWhatIf(); renderStPick(); tcRefresh();
+    renderBalance(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
@@ -1666,7 +1749,7 @@
   window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod };
   loadState();
   bindLimits();
-  bindStrategy();
+  bindStrategy(); bindSplits();
   Promise.all([loadData(), loadFilings()]).then(function () {
     bindTips(); bindChanges();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderPStats(); renderPWhatIf();
