@@ -87,6 +87,7 @@ const fan = (page) => page.$$eval("#wi-fan-table tbody tr", (trs) => Object.from
   eq("target $120: 1-year chance of >= $120 = 1 - Phi(ln 1.2 / vol)", f["1 year"][3], Math.round((1 - phi(Math.log(1.2) / vol)) * 100) + "%");
   eq("target $120: 1-week chance uses the 1-week sd", f["1 week"][3], Math.round((1 - phi(Math.log(1.2) / (vol * Math.sqrt(1 / 52)))) * 100) + "%");
 
+  check("fan: the shaded band starts at the Best / Worst width, about 80%", /Shaded band: about 80% of outcomes/.test(await page.textContent("#wi-fan")), (await page.textContent("#wi-fan")).slice(-500));
   const band = () => page.$eval("#wi-fan svg path.fan", (p) => p.getAttribute("d"));
   const band1 = await band();
   await setRange(page, "wi-z", 2);

@@ -162,7 +162,8 @@ async function setRange(page, id, v) { await page.evaluate(([i, x]) => { const e
     eq("scenario: OK = the middle, $100 with no assumed return", t[2][1], usd2(P));
     eq("scenario: worst = 100 x exp(-1.28 vol)", t[3][1], usd2(P * Math.exp(-Z * vol)));
     check("scenario: the note says Best and Worst are 1 in 10", /Best and Worst are 1\.28σ either side of OK, so 1 outcome in 10 lies beyond each/.test(await page.textContent("#wi-scen")), (await page.textContent("#wi-scen")).slice(-400));
-    check("scenario: slider reads in outcomes first, σ second", /^about 68% of outcomes \(±1\.0σ\)$/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
+    check("scenario: range width starts at 1.28σ, the Best / Worst edges", /^about 80% of outcomes \(±1\.28σ\)$/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
+    eq("scenario: range width slider shows 1.28 with a 0.01 step", await page.$eval("#wi-z", (e) => e.value + "|" + e.step), "1.28|0.01");
     eq("scenario: today's row value 100 shares x $100 = $10,000, gain vs $8,000 cost = $2,000 (+25.0%)", t[0][3] + "|" + t[0][4], "$10,000|$2,000 (+25.0%)");
     check("scenario: target equal to today means a 50% chance", /about 50%/.test(await page.textContent("#wi-scen")), await page.textContent("#wi-scen"));
     await setRange(page, "wi-mo", 36);
@@ -172,7 +173,7 @@ async function setRange(page, id, v) { await page.evaluate(([i, x]) => { const e
     await setRange(page, "wi-mo", 12); await setRange(page, "wi-z", 2);
     t = await rows();
     eq("scenario: range width 2 sigma leaves Worst at 1.28 sd", t[3][1], usd2(P * Math.exp(-Z * vol)));
-    check("scenario: 2 sigma label says about 95%", /about 95%/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
+    check("scenario: 2 sigma label says about 95% (±2.0σ)", /^about 95% of outcomes \(±2\.0σ\)$/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
     await setRange(page, "wi-z", 1);
     // Slider -> target: +20% gives $120; chance of ending at or above = 1 - Phi(ln(1.2) / vol).
     await setRange(page, "wi-chg", 20);

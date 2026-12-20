@@ -96,6 +96,7 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
   eq("fan: columns Best, OK, Worst", (await page.$$eval("#pw-fan-table thead th", (t) => t.map((x) => x.textContent))).slice(0, 4).join("|"), "Horizon|Best|OK|Worst");
   const sd3 = sc.pv * 0.5;
   eq("fan: 3-month worst = value x exp(-1.28 vol x sqrt(0.25))", f["3 months"][2], usd2(sc.total * Math.exp(-Z * sd3)));
+  eq("range width starts at 1.28σ, the Best / Worst edges", await page.textContent("#pw-z-out") + "|" + await page.$eval("#pw-z", (e) => e.value + "|" + e.step), "about 80% of outcomes (±1.28σ)|1.28|0.01");
   await setRange(page, "pw-z", 2);
   eq("fan: range width 2 sigma leaves the table at 1.28 sd", (await fan(page))["3 months"][2], usd2(sc.total * Math.exp(-Z * sd3)));
   await setRange(page, "pw-z", 1);
