@@ -83,6 +83,7 @@ td.sub { color: var(--muted); font-size: 12px; }
 details.panel summary { cursor: pointer; font-family: var(--f-display); font-weight: 700; font-size: 17px; }
 details.panel[open] summary { margin-bottom: 12px; }
 details ul { margin: 8px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.ovr-note { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .small-note { font-size: 13px; color: var(--muted); max-width: 80ch; } .toast { font-size: 13px; color: var(--gain); min-height: 18px; }
 .empty { color: var(--muted); padding: 14px 0; }
 /* balance bars */

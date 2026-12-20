@@ -352,7 +352,9 @@
       var fallback = !price;
       var value = sh * (price || cost);
       invested += value;
-      rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value, short: !!(d && d.short), n: d ? d.n : null,
+      rows.push({ idx: idx, t: t, sh: sh, cost: cost, acq: h.acq, acct: h.acct || "taxable", price: price, fallback: fallback, value: value,
+        // A typed price always wins; close keeps the bundle's latest close so the table can show it beside the typed one.
+        close: d && d.close > 0 ? d.close : null, ovrUsed: ovr > 0, short: !!(d && d.short), n: d ? d.n : null,
         role: roleOf(h.role), tgt: tgtRange(h.tgtLo, h.tgtHi),
         rules: Array.isArray(h.rules) ? h.rules : [], sector: d ? d.sector : "Unknown", name: d ? d.name : "", adv: d && d.adv != null ? d.adv : null, advPct: d && d.adv ? sh / d.adv : null, vol: d && d.vol != null ? d.vol : null, maxdd: d && d.maxdd != null ? d.maxdd : null, hasData: !!d });
     });
@@ -488,7 +490,8 @@
           "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"cost\" data-i=\"" + i + "\" value=\"" + esc(h.cost) + "\" aria-label=\"Average cost\"></td>" +
           "<td><input class=\"holdings-input wide\" type=\"date\" data-f=\"acq\" data-i=\"" + i + "\" value=\"" + esc(h.acq) + "\" aria-label=\"Acquired\"></td>" +
           "<td><select data-f=\"acct\" data-i=\"" + i + "\" aria-label=\"Account\"><option value=\"taxable\"" + (h.acct !== "ira" ? " selected" : "") + ">Taxable</option><option value=\"ira\"" + (h.acct === "ira" ? " selected" : "") + ">IRA / 401k</option></select></td>" +
-          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"ovr\" data-i=\"" + i + "\" value=\"" + esc(h.ovr) + "\" placeholder=\"" + (r.price && !(+h.ovr > 0) ? r.price.toFixed(2) : "none") + "\" aria-label=\"Price override\"></td>" +
+          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"ovr\" data-i=\"" + i + "\" value=\"" + esc(h.ovr) + "\" placeholder=\"" + (r.price && !(+h.ovr > 0) ? r.price.toFixed(2) : "none") + "\" aria-label=\"Price override\">" +
+            ovrNote(r) + "</td>" +
           "<td class=\"num\">" + compact(r.adv) + "</td><td class=\"num\">" + pctSmall(r.advPct) + "</td><td class=\"num\">" + pct(r.w) + "</td>" +
           "<td><select data-f=\"role\" data-i=\"" + i + "\" aria-label=\"Role\">" + roleOptions(roleOf(h.role)) + "</select></td>" +
           "<td class=\"tgt-pair\"><input class=\"holdings-input tgt\" type=\"number\" min=\"0\" max=\"100\" step=\"any\" data-f=\"tgtLo\" data-i=\"" + i + "\" value=\"" + esc(h.tgtLo == null ? "" : h.tgtLo) + "\" aria-label=\"Lowest target weight %\"> \u2013 " +
@@ -1603,6 +1606,10 @@
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
   }
+  /* Beside a typed price, the bundle's latest close and its date, so a stale typed price is easy to spot. */
+  function ovrNote(r) {
+    return r.ovrUsed && r.close != null ? "<span class=\"ovr-note\" title=\"Your typed price is used. Clear it to use the latest close.\">Close $" + r.close.toFixed(2) + " on " + esc(DATA.asOf || "") + "</span>" : "";
+  }
   function renderHoldingsValues() {
     var d = derive(), rows = $("holdings").querySelectorAll("tbody tr");
     Array.prototype.forEach.call(rows, function (tr, i) {
@@ -1610,6 +1617,8 @@
       var tds = tr.querySelectorAll("td"), shIn = tr.querySelector('[data-f="sh"]'), mvIn = tr.querySelector('[data-f="mv"]');
       if (shIn && document.activeElement !== shIn) shIn.value = state.holdings[i].sh;
       if (mvIn && document.activeElement !== mvIn) mvIn.value = r.value ? r.value.toFixed(2) : "";
+      var note = tds[6].querySelector(".ovr-note"); if (note) note.remove();
+      tds[6].insertAdjacentHTML("beforeend", ovrNote(r));
       tds[7].textContent = compact(r.adv); tds[8].textContent = pctSmall(r.advPct); tds[9].textContent = pct(r.w);
     });
   }
