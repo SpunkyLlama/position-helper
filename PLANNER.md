@@ -1,6 +1,7 @@
 # Planner: Position Decision Helper
 
-The plan's goals, steps and tasks, kept in the repo so any session can pick the work up. Merged PRs are the record
+The plan's goals, steps and tasks, kept in the repo so any session can pick the work up. [MANAGER.md](MANAGER.md)
+holds what is in flight: open PRs, how a change reaches `main`, CI and closeout. Merged PRs are the record
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
@@ -12,8 +13,9 @@ As of 2026-12-20: `main` at `0ed843d`. All 19 browser suites pass (618 checks), 
   owner merges with a merge commit, never a squash.
 - Each change is one PR with two commits: the tests first (red before the build), then the build.
 - A PR says plainly what was tested and what was not.
-- Tiers follow the session-rules skill (haiku, low, medium, high). No step is dispatched to a builder session yet:
-  the repo has no `.claude/dispatch.json` and is not on the owner's dispatch list.
+- Tiers follow the session-rules skill (haiku, low, medium, high). No step is dispatched to a builder session yet
+  (see MANAGER.md, "Dispatch").
+- When a step merges, mark it Done here with its PR, and move the PR from Open to Recently merged in MANAGER.md.
 
 ## Goals
 
@@ -84,5 +86,4 @@ As of 2026-12-20: `main` at `0ed843d`. All 19 browser suites pass (618 checks), 
 - [ ] ETF sector splits are not in the holdings CSV, and neither are sector targets. Add both in step 6?
 - [ ] Look at the latest-close note and the ETF splits panel on screen, in light and dark mode. The tests check
       only the DOM and text.
-- [ ] Delete the merged local branches `claude/etf-sector-split` and `claude/override-close-note` when the owner
-      says so.
+- [ ] Merged branches waiting to be deleted are listed in MANAGER.md, "Closeout".
