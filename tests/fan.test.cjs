@@ -12,6 +12,8 @@ const check = (n, ok, d) => results.push({ name: n, ok, detail: ok ? "" : d });
 const eq = (n, got, want) => check(n, got === want, "got " + JSON.stringify(got) + ", want " + JSON.stringify(want));
 const usd2 = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const phi = (z) => { const n = 20000, a = -10, h = (z - a) / n, f = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI); let s = f(a) + f(z); for (let i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2); return s * h / 3; };
+// Best / OK / Worst: 1 outcome in 10 beyond Best and beyond Worst, the same as Test changes, whatever the band width.
+const Z = 1.2815515655446004;
 const T = { "1 week": 1 / 52, "1 month": 1 / 12, "3 months": 0.25, "6 months": 0.5, "1 year": 1 };
 
 function serve() {
@@ -40,7 +42,7 @@ async function fresh(browser, base) {
   return page;
 }
 const setRange = (page, id, v) => page.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event("input", { bubbles: true })); }, [id, String(v)]);
-// Fan table -> { horizon: [low, median, high, chance] } using each cell's first text node (the dollar price, not the position value).
+// Fan table -> { horizon: [best, ok, worst, chance] } using each cell's first text node (the dollar price, not the position value).
 const fan = (page) => page.$$eval("#wi-fan-table tbody tr", (trs) => Object.fromEntries(trs.map((tr) => { const td = [...tr.querySelectorAll("td")]; return [td[0].textContent, td.slice(1).map((c) => c.firstChild.textContent.trim())]; })));
 
 (async () => {
@@ -51,18 +53,21 @@ const fan = (page) => page.$$eval("#wi-fan-table tbody tr", (trs) => Object.from
 
   let f = await fan(page);
   eq("fan: five horizons, in order", Object.keys(f).join("|"), Object.keys(T).join("|"));
+  const heads = await page.$$eval("#wi-fan-table thead th", (t) => t.map((x) => x.textContent));
+  eq("fan: columns Best, OK, Worst", heads.slice(0, 4).join("|"), "Horizon|Best|OK|Worst");
   for (const h of Object.keys(T)) {
     const sd = vol * Math.sqrt(T[h]);
-    eq("fan default / " + h + ": low = 100 x exp(-sd), median 100, high = 100 x exp(+sd)", f[h].slice(0, 3).join("|"), [usd2(P * Math.exp(-sd)), usd2(P), usd2(P * Math.exp(sd))].join("|"));
+    eq("fan default / " + h + ": best = 100 x exp(+1.28 sd), OK 100, worst = 100 x exp(-1.28 sd)", f[h].slice(0, 3).join("|"), [usd2(P * Math.exp(Z * sd)), usd2(P), usd2(P * Math.exp(-Z * sd))].join("|"));
     eq("fan default / " + h + ": target = today means 50%", f[h][3], "50%");
   }
   check("fan: SVG chart drawn with a shaded band and a median line", (await page.$$("#wi-fan svg path.fan, #wi-fan svg path.mid")).length === 2, "missing path");
-  const pos = await page.$eval("#wi-fan-table tbody tr:nth-child(5) td:nth-child(2) .sub", (e) => e.textContent);
-  eq("fan: small figure is the value of 100 shares at the low price", pos, "$" + Math.round(100 * P * Math.exp(-vol)).toLocaleString("en-US"));
+  const pos = await page.$eval("#wi-fan-table tbody tr:nth-child(5) td:nth-child(4) .sub", (e) => e.textContent);
+  eq("fan: small figure is the value of 100 shares at the Worst price", pos, "$" + Math.round(100 * P * Math.exp(-Z * vol)).toLocaleString("en-US"));
+  check("fan: the note says Best and Worst are 1 in 10, whatever the band", /Best and Worst are 1\.28σ either side of OK, so 1 outcome in 10 lies beyond each, whatever the range width/.test(await page.textContent("#wi-fan")), (await page.textContent("#wi-fan")).slice(-500));
 
   await setRange(page, "wi-vm", 150);
   f = await fan(page);
-  eq("volatility slider 150%: 1-year low = 100 x exp(-1.5 vol)", f["1 year"][0], usd2(P * Math.exp(-1.5 * vol)));
+  eq("volatility slider 150%: 1-year worst = 100 x exp(-1.28 x 1.5 vol)", f["1 year"][2], usd2(P * Math.exp(-Z * 1.5 * vol)));
   eq("volatility slider: label", await page.textContent("#wi-vm-out"), "150% of the past year's");
   await setRange(page, "wi-vm", 100);
 
@@ -71,10 +76,10 @@ const fan = (page) => page.$$eval("#wi-fan-table tbody tr", (trs) => Object.from
   const mu = Math.log(1.1);
   eq("assumed return +10%: 1-year median = 110.00", f["1 year"][1], usd2(P * 1.1));
   eq("assumed return +10%: 6-month median = 100 x 1.1^0.5", f["6 months"][1], usd2(P * Math.exp(mu * 0.5)));
-  eq("assumed return +10%: 1-year low = 100 x exp(mu - vol)", f["1 year"][0], usd2(P * Math.exp(mu - vol)));
+  eq("assumed return +10%: 1-year worst = 100 x exp(mu - 1.28 vol)", f["1 year"][2], usd2(P * Math.exp(mu - Z * vol)));
   eq("assumed return +10%: target 100 chance at 1 year = 1 - Phi((0 - mu) / vol)", f["1 year"][3], Math.round((1 - phi(-mu / vol)) * 100) + "%");
   check("assumed return: note says it is the user's assumption", /your assumption, not an estimate/.test(await page.textContent("#wi-fan")), "note missing");
-  check("assumed return: scenario table also shifts (12-month low)", (await page.textContent("#wi-scen")).includes(usd2(P * Math.exp(mu - vol))), (await page.textContent("#wi-scen")).slice(0, 200));
+  check("assumed return: scenario table also shifts (12-month Worst)", (await page.textContent("#wi-scen")).includes(usd2(P * Math.exp(mu - Z * vol))), (await page.textContent("#wi-scen")).slice(0, 200));
   await setRange(page, "wi-dr", 0);
 
   await setRange(page, "wi-chg", 20); // target $120
@@ -82,9 +87,14 @@ const fan = (page) => page.$$eval("#wi-fan-table tbody tr", (trs) => Object.from
   eq("target $120: 1-year chance of >= $120 = 1 - Phi(ln 1.2 / vol)", f["1 year"][3], Math.round((1 - phi(Math.log(1.2) / vol)) * 100) + "%");
   eq("target $120: 1-week chance uses the 1-week sd", f["1 week"][3], Math.round((1 - phi(Math.log(1.2) / (vol * Math.sqrt(1 / 52)))) * 100) + "%");
 
+  check("fan: the shaded band starts at the Best / Worst width, about 80%", /Shaded band: about 80% of outcomes/.test(await page.textContent("#wi-fan")), (await page.textContent("#wi-fan")).slice(-500));
+  const band = () => page.$eval("#wi-fan svg path.fan", (p) => p.getAttribute("d"));
+  const band1 = await band();
   await setRange(page, "wi-z", 2);
   f = await fan(page);
-  eq("band 2 sigma: 3-month low = 100 x exp(-2 vol sqrt(.25))", f["3 months"][0], usd2(P * Math.exp(-2 * vol * 0.5)));
+  check("range width 2 sigma: the shaded band on the chart changes", (await band()) !== band1, "band path unchanged");
+  eq("range width 2 sigma: the table does not move (3-month worst still 1.28 sd)", f["3 months"][2], usd2(P * Math.exp(-Z * vol * 0.5)));
+  check("range width sits with the chart's sliders, above the fan", await page.evaluate(() => { const z = document.getElementById("wi-z"), fan = document.getElementById("wi-fan"); return !!(z.compareDocumentPosition(fan) & Node.DOCUMENT_POSITION_FOLLOWING); }), "wi-z is below the fan");
   check("fan: no console errors", page.errs.length === 0, page.errs.join("; "));
   await page.context().close();
 

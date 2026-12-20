@@ -13,6 +13,7 @@ const check = (n, ok, d) => results.push({ name: n, ok, detail: ok ? "" : d });
 const eq = (n, got, want) => check(n, got === want, "got " + JSON.stringify(got) + ", want " + JSON.stringify(want));
 const usd = (n) => (n < 0 ? "-" : "") + "$" + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
 const usd2 = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const Z = 1.2815515655446004; // Best / Worst: 1 outcome in 10 beyond each
 const phi = (z) => { const n = 20000, a = -10, h = (z - a) / n, f = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI); let s = f(a) + f(z); for (let i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2); return s * h / 3; };
 
 // Independent reference maths from the bundle.
@@ -90,13 +91,18 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
 
   // Outlook fan starts from the scenario value and uses the scenario volatility.
   let f = await fan(page);
-  const y = (name, dr) => ({ low: sc.total * Math.exp((dr || 0) - sc.pv), mid: sc.total * Math.exp(dr || 0), high: sc.total * Math.exp((dr || 0) + sc.pv) });
-  eq("fan: 1-year low / median / high from the scenario value and volatility", f["1 year"].slice(0, 3).join("|"), [usd2(y().low), usd2(y().mid), usd2(y().high)].join("|"));
+  const y = (name, dr) => ({ worst: sc.total * Math.exp((dr || 0) - Z * sc.pv), ok: sc.total * Math.exp(dr || 0), best: sc.total * Math.exp((dr || 0) + Z * sc.pv) });
+  eq("fan: 1-year best / OK / worst from the scenario value and volatility", f["1 year"].slice(0, 3).join("|"), [usd2(y().best), usd2(y().ok), usd2(y().worst)].join("|"));
+  eq("fan: columns Best, OK, Worst", (await page.$$eval("#pw-fan-table thead th", (t) => t.map((x) => x.textContent))).slice(0, 4).join("|"), "Horizon|Best|OK|Worst");
   const sd3 = sc.pv * 0.5;
-  eq("fan: 3-month low = value x exp(-vol x sqrt(0.25))", f["3 months"][0], usd2(sc.total * Math.exp(-sd3)));
+  eq("fan: 3-month worst = value x exp(-1.28 vol x sqrt(0.25))", f["3 months"][2], usd2(sc.total * Math.exp(-Z * sd3)));
+  eq("range width starts at 1.28σ, the Best / Worst edges", await page.textContent("#pw-z-out") + "|" + await page.$eval("#pw-z", (e) => e.value + "|" + e.step), "about 80% of outcomes (±1.28σ)|1.28|0.01");
+  await setRange(page, "pw-z", 2);
+  eq("fan: range width 2 sigma leaves the table at 1.28 sd", (await fan(page))["3 months"][2], usd2(sc.total * Math.exp(-Z * sd3)));
+  await setRange(page, "pw-z", 1);
   await setRange(page, "pw-vm", 150);
   f = await fan(page);
-  eq("fan: volatility slider 150%", f["1 year"][0], usd2(sc.total * Math.exp(-1.5 * sc.pv)));
+  eq("fan: volatility slider 150%", f["1 year"][2], usd2(sc.total * Math.exp(-Z * 1.5 * sc.pv)));
   await setRange(page, "pw-vm", 100); await setRange(page, "pw-dr", 10);
   f = await fan(page);
   eq("fan: assumed +10% a year moves the 1-year median to value x 1.1", f["1 year"][1], usd2(sc.total * 1.1));
@@ -126,7 +132,7 @@ const fan = (page) => page.$$eval("#pw-fan-table tbody tr", (trs) => Object.from
     eq("stress 50%: average correlation before and after", s4["How much your stocks move together (average)"], ac(0).toFixed(2) + " → " + ac(0.5).toFixed(2));
     eq("stress label", await p4.textContent("#pw-sc-out"), "50% of the way to 1");
     const f4 = await fan(p4);
-    eq("stress 50%: fan 1-year low uses the stressed volatility", f4["1 year"][0], usd2(70000 * Math.exp(-pvS(0.5))));
+    eq("stress 50%: fan 1-year worst uses the stressed volatility", f4["1 year"][2], usd2(70000 * Math.exp(-Z * pvS(0.5))));
     await setRange(p4, "pw-sc", 100);
     s4 = await dl(p4);
     eq("stress 100%: volatility after = the every-pair-together figure", s4["Portfolio's typical swing in a year"].split(" → ")[1], (allTogether * 100).toFixed(1) + "% of your 20% limit");

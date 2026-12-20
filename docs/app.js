@@ -1035,7 +1035,9 @@
   /* Scenario math: log price ~ Normal(ln P, sigma^2 * T). The median stays at today's price (no drift, no dividends).
      sigma is the stock's 1y annualised volatility from the bundle, T is the horizon in years. This is a description of
      past volatility, not a forecast. */
-  var wi = { key: "", months: 12, z: 1, vm: 100, dr: 0, ladder: [{ side: "buy", px: "", sh: "" }], tgt: null, addSh: "", addPx: "", fromCash: false, onMargin: false };
+  /* Range width starts at the Best / Worst width, so at the default the chart band's edges are the table's Best and Worst. */
+  function zTxt(z) { return z.toFixed(2).replace(/(\.\d)0$/, "$1"); } // 1.28 -> "1.28", 1 -> "1.0", 2.5 -> "2.5"
+  var wi = { key: "", months: 12, z: Z10, vm: 100, dr: 0, ladder: [{ side: "buy", px: "", sh: "" }], tgt: null, addSh: "", addPx: "", fromCash: false, onMargin: false };
   function wiTarget(P) { return wi.tgt == null ? P : wi.tgt; }
   /* Model for one horizon of t years: sd = volatility x volatility slider x sqrt(t); the median drifts at the assumed
      annual return (0 by default). Both sliders are the user's assumptions, not estimates. */
@@ -1059,13 +1061,14 @@
       '<line class="cost" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(T).toFixed(1) + '" y2="' + Y(T).toFixed(1) + '"/><text x="' + (W - p.r) + '" y="' + (Y(T) - 5).toFixed(1) + '" text-anchor="end">your target ' + T.toFixed(2) + "</text>" +
       '<circle cx="' + X(0) + '" cy="' + Y(P).toFixed(1) + '" r="3.5" fill="var(--accent)"/></svg>';
     var rows = HORIZONS.map(function (h) {
-      var r = wiAt(P, vol, h[1], z, vm, dr), ab = T >= P, pU = 1 - normCdf((Math.log(T / P) - wiMu(dr) * h[1]) / r.sd);
+      // The table is Best / OK / Worst at 1.28 sd (1 in 10 beyond each), as in Test changes; only the chart band follows z.
+      var r = wiAt(P, vol, h[1], Z10, vm, dr), ab = T >= P, pU = 1 - normCdf((Math.log(T / P) - wiMu(dr) * h[1]) / r.sd);
       var v = function (px) { return sh ? " <span class=\"sub\">" + usd(sh * px) + "</span>" : ""; };
-      return "<tr><td>" + h[0] + '</td><td class="num">' + usd2(r.lo) + v(r.lo) + '</td><td class="num">' + usd2(r.mid) + v(r.mid) + '</td><td class="num">' + usd2(r.hi) + v(r.hi) + '</td><td class="num">' + pct(ab ? pU : 1 - pU, 0) + "</td></tr>";
+      return "<tr><td>" + h[0] + '</td><td class="num">' + usd2(r.hi) + v(r.hi) + '</td><td class="num">' + usd2(r.mid) + v(r.mid) + '</td><td class="num">' + usd2(r.lo) + v(r.lo) + '</td><td class="num">' + pct(ab ? pU : 1 - pU, 0) + "</td></tr>";
     }).join("");
     var ab2 = T >= P;
-    return '<div class="chart">' + svg + '</div><div class="table-scroll"><table id="' + o.tid + '"><thead><tr><th>Horizon</th><th class="num">Low end</th><th class="num">Median</th><th class="num">High end</th><th class="num">Chance ' + (ab2 ? "≥" : "≤") + " " + usd2(T) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>" +
-      '<p class="small-note" style="margin-top:6px">Shaded band: about ' + Math.round(erf(z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with " + o.volText + " × " + vm + "% and a median " + (dr ? "moving at the " + sgn(dr / 100, 0) + " a year you assumed" : "at today's level (no drift)") + (sh ? ". Small figures are the value of your " + +sh.toFixed(4) + " shares" : "") + ". No dividends. Past volatility understates a crash, and a drift is your assumption, not an estimate. This describes a range. It does not predict a price.</p>";
+    return '<div class="chart">' + svg + '</div><div class="table-scroll"><table id="' + o.tid + '"><thead><tr><th>Horizon</th><th class="num">Best</th><th class="num">OK</th><th class="num">Worst</th><th class="num">Chance ' + (ab2 ? "≥" : "≤") + " " + usd2(T) + "</th></tr></thead><tbody>" + rows + "</tbody></table></div>" +
+      '<p class="small-note" style="margin-top:6px">Shaded band: about ' + Math.round(erf(z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with " + o.volText + " × " + vm + "% and a median " + (dr ? "moving at the " + sgn(dr / 100, 0) + " a year you assumed" : "at today's level (no drift)") + ". In the table, Best and Worst are 1.28σ either side of OK, so 1 outcome in 10 lies beyond each, whatever the range width" + (sh ? ". Small figures are the value of your " + +sh.toFixed(4) + " shares" : "") + ". No dividends. Past volatility understates a crash, and a drift is your assumption, not an estimate. This describes a range. It does not predict a price.</p>";
   }
   /* Where a holding's volatility figure comes from, for the notes: a year of prices, or only the days since a recent listing. */
   function volFrom(h, vol) { return h.short ? pct(vol, 0) + " volatility from " + esc(h.t) + "'s " + h.n + " days since listing" : "the past year's " + pct(vol, 0) + " volatility"; }
@@ -1079,17 +1082,16 @@
       var val = sh * px, gl = val - basis, cls = gl < 0 ? "neg" : gl > 0 ? "pos" : "";
       return "<tr><td>" + label + '</td><td class="num">' + usd2(px) + '</td><td class="num">' + sgn(px / P - 1) + '</td><td class="num">' + usd(val) + '</td><td class="num ' + cls + '">' + (basis ? usd(gl) + " (" + sgn(val / basis - 1) + ")" : "n/a") + "</td></tr>";
     };
-    var rows = "";
-    if (sd != null) rows += line("Low end of the range", P * Math.exp(mM - wi.z * sd));
-    rows += line("Today", P);
-    if (sd != null) rows += line("High end of the range", P * Math.exp(mM + wi.z * sd));
+    // Best / OK / Worst as in Test changes: 1.28 sd either side of the middle at the assumed return, whatever the range width.
+    var rows = line("Today", P);
+    if (sd != null) rows += line("Best", P * Math.exp(mM + Z10 * sd)) + line("OK", P * Math.exp(mM)) + line("Worst", P * Math.exp(mM - Z10 * sd));
     rows += line("Your target", T);
     var h = '<div class="table-scroll"><table><thead><tr><th>Case</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Position value</th><th class="num">Gain or loss vs your cost</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
     if (!sh) h += '<p class="small-note" style="margin-top:8px">You hold no shares of this name, so position values are $0. Use the add-shares box below to test a purchase.</p>';
     if (sd == null) return h + '<p class="small-note" style="margin-top:8px">No volatility for ' + esc(c.s.ticker) + " in the loaded data, so no range or probability. The target row still works.</p>";
     var pUp = 1 - normCdf((Math.log(T / P) - mM) / sd), above = T >= P;
     return h + '<p style="margin-top:10px">Under this model the chance of ending <strong>' + (above ? "at or above" : "at or below") + " " + usd2(T) + "</strong> after " + wi.months + " month" + (wi.months > 1 ? "s" : "") + " is about <strong>" + pct(above ? pUp : 1 - pUp, 0) + "</strong>.</p>" +
-      '<p class="small-note" style="margin-top:6px">The band covers about ' + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes if returns were lognormal with " + volFrom(c.h, vol) + (wi.vm !== 100 ? " × " + wi.vm + "%" : "") + ", a median " + (wi.dr ? "moving at the " + sgn(wi.dr / 100, 0) + " a year you assumed" : "at today's price, no drift") + " and no dividends. Past volatility understates a crash. This describes a range. It does not predict a price.</p>";
+      '<p class="small-note" style="margin-top:6px">Best and Worst are 1.28σ either side of OK, so 1 outcome in 10 lies beyond each, if returns were lognormal with ' + volFrom(c.h, vol) + (wi.vm !== 100 ? " × " + wi.vm + "%" : "") + ", a median " + (wi.dr ? "moving at the " + sgn(wi.dr / 100, 0) + " a year you assumed" : "at today's price, no drift") + " and no dividends. Past volatility understates a crash. This describes a range. It does not predict a price.</p>";
   }
   /* Chance the price touches a level at any time within t years (reflection principle, continuous monitoring, same
      lognormal model and assumed drift as the fan). Daily closes can only touch less often, so this is an upper estimate. */
@@ -1222,7 +1224,7 @@
     var P = c.s.price, T = wiTarget(P);
     $("wi-chg-out").textContent = usd2(T) + " (" + sgn(T / P - 1, 0) + " vs today)";
     $("wi-mo-out").textContent = wi.months + (wi.months > 1 ? " months" : " month");
-    $("wi-z-out").textContent = "about " + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes (±" + wi.z.toFixed(1) + "σ)";
+    $("wi-z-out").textContent = "about " + Math.round(erf(wi.z / Math.SQRT2) * 100) + "% of outcomes (±" + zTxt(wi.z) + "σ)";
     $("wi-vm-out").textContent = wi.vm + "% of " + (c.h.short ? "the " + c.h.n + "-day figure" : "the past year's"); $("wi-dr-out").textContent = (wi.dr > 0 ? "+" : "") + wi.dr + "% a year" + (wi.dr ? "" : " (none)"); $("wi-fan").innerHTML = fanHtml(c); $("wi-lad-out").innerHTML = ladderOutHtml(c); $("wi-scen").innerHTML = scenarioHtml(c); $("wi-addout").innerHTML = addHtml(c);
   }
   function renderWhatIf(c) {
@@ -1233,14 +1235,14 @@
     var T = wiTarget(P);
     el.innerHTML = "<h2>What if</h2><p class=\"small-note\" style=\"margin:6px 0 12px\">Drag the sliders to test a target price and a time horizon, or add shares at a price you pick. Nothing here is saved or logged.</p>" +
       '<h3>Price outlook</h3><div class="grid"><div class="col-in">' +
-      '<div class="slider-row"><label for="wi-vm">Volatility <output id="wi-vm-out"></output></label><input id="wi-vm" type="range" min="50" max="200" step="5" value="' + wi.vm + '"></div></div>' +
+      '<div class="slider-row"><label for="wi-vm">Volatility <output id="wi-vm-out"></output></label><input id="wi-vm" type="range" min="50" max="200" step="5" value="' + wi.vm + '"></div>' +
+      '<div class="slider-row"><label for="wi-z" data-tip="band">Range width <output id="wi-z-out"></output></label><input id="wi-z" type="range" min="0.5" max="2.5" step="0.01" value="' + wi.z + '"></div></div>' +
       '<div class="col-in"><div class="slider-row"><label for="wi-dr" data-tip="assumedReturn">Assumed return <output id="wi-dr-out"></output></label><input id="wi-dr" type="range" min="-30" max="30" step="1" value="' + wi.dr + '"></div></div></div>' +
       '<div id="wi-fan" style="margin:8px 0 16px"></div>' +
       '<div class="grid"><div class="col-in"><h3>Price scenario</h3>' +
       '<div class="slider-row"><label for="wi-chg">Target price <output id="wi-chg-out"></output></label><input id="wi-chg" type="range" min="-60" max="150" step="1" value="' + Math.round((T / P - 1) * 100) + '"></div>' +
       '<div class="fields" style="margin:8px 0 10px"><div class="field"><label for="wi-tgt">Or type a target price ($)</label><input id="wi-tgt" type="number" min="0" step="0.01" value="' + T.toFixed(2) + '"></div></div>' +
       '<div class="slider-row"><label for="wi-mo">Horizon <output id="wi-mo-out"></output></label><input id="wi-mo" type="range" min="1" max="36" step="1" value="' + wi.months + '"></div>' +
-      '<div class="slider-row"><label for="wi-z" data-tip="band">Range width <output id="wi-z-out"></output></label><input id="wi-z" type="range" min="0.5" max="2.5" step="0.5" value="' + wi.z + '"></div>' +
       '<div id="wi-scen" style="margin-top:12px"></div></div>' +
       '<div class="col-in"><h3>Add shares</h3>' +
       '<div class="fields" style="margin-top:8px"><div class="field"><label for="wi-add">Shares to add</label><input id="wi-add" type="number" min="0" step="any" value="' + esc(wi.addSh) + '"></div>' +
@@ -1276,7 +1278,7 @@
   /* A whole-market move M hits each stock as beta x M, where beta = correlation with SPY x (stock volatility / SPY
      volatility), both from the loaded bundle. That is a one-factor shortcut built from last year's data: in a real
      selloff correlations usually rise, so it can understate the damage. A typed move for a stock replaces its modelled one. */
-  var pw = { mkt: 0, ov: {}, sc: 0, vm: 100, dr: 0, z: 1, tgt: "" };
+  var pw = { mkt: 0, ov: {}, sc: 0, vm: 100, dr: 0, z: Z10, tgt: "" };
   function pwBeta(t) {
     if (t === "SPY") return 1;
     var r = rho(t, "SPY"), v = DATA && DATA.tickers[t] ? DATA.tickers[t].vol : null, sv = DATA && DATA.tickers.SPY ? DATA.tickers.SPY.vol : null;
@@ -1336,7 +1338,7 @@
     $("pw-mkt-out").textContent = (pw.mkt > 0 ? "+" : "") + pw.mkt + "%" + (DATA && DATA.tickers.SPY ? "" : " (no SPY in the data: every beta is 1)");
     $("pw-sc-out").textContent = pw.sc + "%" + (pw.sc ? " of the way to 1" : " (last year's correlations)");
     $("pw-vm-out").textContent = pw.vm + "% of the portfolio's estimate"; $("pw-dr-out").textContent = (pw.dr > 0 ? "+" : "") + pw.dr + "% a year" + (pw.dr ? "" : " (none)");
-    $("pw-z-out").textContent = "about " + Math.round(erf(pw.z / Math.SQRT2) * 100) + "% of outcomes (±" + pw.z.toFixed(1) + "σ)";
+    $("pw-z-out").textContent = "about " + Math.round(erf(pw.z / Math.SQRT2) * 100) + "% of outcomes (±" + zTxt(pw.z) + "σ)";
     k.rows.forEach(function (x, i) {
       var q = function (c) { return document.querySelector('#pw-table tr[data-i="' + i + '"] [data-c="' + c + '"]'); };
       q("beta").textContent = x.beta == null ? "n/a" : x.beta.toFixed(2);
@@ -1366,7 +1368,7 @@
       '<p class="small-note" style="margin-top:8px">The market move reaches each stock as beta x the move, a one-factor shortcut from last year\'s data. In a real selloff correlations usually rise, so this can understate the damage. A move you type replaces the modelled one. Stress correlation pulls every pair of correlations toward 1, as happens in a crash, and changes the volatility estimate, the volatility flag and the fan below. It does not change the market move above. Cash does not move. Dividends, taxes and trading costs are not modelled.</p>' +
       '<h3 style="margin-top:20px">Where that value could go</h3><div class="grid"><div class="col-in">' +
       '<div class="slider-row"><label for="pw-vm">Volatility <output id="pw-vm-out"></output></label><input id="pw-vm" type="range" min="50" max="200" step="5" value="' + pw.vm + '"></div>' +
-      '<div class="slider-row"><label for="pw-z" data-tip="band">Range width <output id="pw-z-out"></output></label><input id="pw-z" type="range" min="0.5" max="2.5" step="0.5" value="' + pw.z + '"></div></div><div class="col-in">' +
+      '<div class="slider-row"><label for="pw-z" data-tip="band">Range width <output id="pw-z-out"></output></label><input id="pw-z" type="range" min="0.5" max="2.5" step="0.01" value="' + pw.z + '"></div></div><div class="col-in">' +
       '<div class="slider-row"><label for="pw-dr" data-tip="assumedReturn">Assumed return <output id="pw-dr-out"></output></label><input id="pw-dr" type="range" min="-30" max="30" step="1" value="' + pw.dr + '"></div>' +
       '<div class="fields" style="margin-top:8px"><div class="field"><label for="pw-tgt">Target portfolio value ($), blank = the scenario value</label><input id="pw-tgt" type="number" min="0" step="100" value="' + esc(pw.tgt) + '"></div></div></div></div>' +
       '<div id="pw-fan" style="margin-top:8px"></div></div>';
