@@ -279,6 +279,56 @@ const keys = (page) => page.$$eval("#tc-table tr[data-k]", (rs) => rs.map((r) =>
     await page.context().close();
   });
 
+  // 7. Edge cases found by probing: holding period by calendar date, future dates, a blank cost, pasted commas, a bad horizon.
+  await section("edge cases", async () => {
+    // A gain is long-term only when held MORE than one year: it turns long-term the day after the anniversary,
+    // counted in the user's own calendar days, not 365 days of UTC time.
+    const page = await open(browser, base, SAVED());
+    const hp = (acq, today) => page.evaluate(([a, t]) => window.PositionHelper.holdPeriod(a, t), [acq, today]);
+    let r = await hp("2026-11-20", "2027-11-20");
+    check("holding period: on the anniversary it is still short-term, long-term tomorrow", r && r.long === false && r.on === "2027-11-21" && r.left === 1 && r.days === 365, JSON.stringify(r));
+    r = await hp("2026-11-20", "2027-11-21");
+    check("holding period: the day after the anniversary is long-term", r && r.long === true && r.left === 0, JSON.stringify(r));
+    r = await hp("2023-03-01", "2024-02-29");
+    check("holding period: 365 days across a leap day is still short of a year", r && r.days === 365 && r.long === false && r.on === "2024-03-02", JSON.stringify(r));
+    r = await hp("2030-01-01", "2026-12-19");
+    check("holding period: an acquired date after today is marked future", r && r.future === true, JSON.stringify(r));
+    check("holding period: no date or a bad date gives null", (await hp("", "2026-12-19")) === null && (await hp("not a date", "2026-12-19")) === null, "");
+    check("holding period: today defaults to the local calendar date", await page.evaluate(() => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); const t = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); return window.PositionHelper.holdPeriod(t).days === 0; }), "");
+
+    // Paste: a comma inside a dollar amount splits the line; the message says so.
+    await page.click("#tchanges details summary");
+    await page.fill("#tc-paste", "AAPL,buy,$1,000");
+    await page.click("#tc-paste-add");
+    check("paste: '$1,000' is skipped with a hint to drop the comma", /without commas/i.test(await page.textContent("#tc-paste-msg")), await page.textContent("#tc-paste-msg"));
+
+    // Horizon: a value outside 1 to 120 goes back to the one in use, so the box never disagrees with the table.
+    await page.fill("#tc-mo", "0");
+    await page.dispatchEvent("#tc-mo", "change");
+    check("horizon: 0 months resets the box to 12", (await page.inputValue("#tc-mo")) === "12", await page.inputValue("#tc-mo"));
+    await page.context().close();
+
+    // Test changes tax note: a future acquired date, and a blank cost.
+    let n = await taxNote({ acq: "2099-01-01" }, { side: "sell", amt: 20 });
+    check("tax: a future acquired date asks you to check it", n.txt && /in the future/.test(n.txt) && !/short-term|long-term/.test(n.txt), n.txt);
+    n = await taxNote({ acq: isoDaysAgo(100), cost: "" }, { side: "sell", amt: 20 });
+    check("tax: a blank cost asks for it instead of calling the whole sale a gain", n.txt && /add your average cost/i.test(n.txt) && !/gain of/.test(n.txt), n.txt);
+
+    // Decide tab: on the anniversary the holding period reads short-term; a blank cost reads n/a, not a gain.
+    const d = new Date(), p2 = (x) => String(x).padStart(2, "0");
+    const anniv = (d.getFullYear() - 1) + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+    const H = fixtureHoldings().map((h) => h.t === "NVDA" ? Object.assign({}, h, { acq: anniv }) : h.t === "AAPL" ? Object.assign({}, h, { cost: "" }) : h);
+    const dp = await open(browser, base, SAVED({ holdings: H }));
+    await dp.click("#t-decide");
+    const pick = async (t) => { const lab = await dp.$$eval("#pick option", (o, tt) => o.map((x) => x.textContent).find((x) => x.startsWith(tt)), t); await dp.selectOption("#pick", { label: lab }); await dp.waitForTimeout(80); return (await dp.textContent("#p-decide")).replace(/\s+/g, " "); };
+    let txt = await pick("NVDA");
+    check("Decide: on the anniversary the holding period is short-term", /Holding period\s*36[56] days \(short-term/.test(txt), (txt.match(/Holding period.{0,60}/) || [""])[0]);
+    txt = await pick("AAPL");
+    check("Decide: a blank cost shows the gain as n/a", /Gain or loss\s*n\/a/.test(txt), (txt.match(/Cost basis.{0,80}/) || [""])[0]);
+    check("edge cases: no page errors", dp.errs.length === 0, dp.errs.join("; "));
+    await dp.context().close();
+  });
+
   // 6. Phone width: the numbers in every Test changes table fit on a 390px screen without scrolling sideways.
   await section("phone width", async () => {
     const page = await open(browser, base, SAVED({ holdings: fixtureHoldings().concat([ANT]) }), true);

@@ -689,7 +689,7 @@
     el.innerHTML = '<h2>Test changes</h2><p class="small-note" style="margin:6px 0 12px">List buys and sells to see the whole portfolio before and after, measure by measure, with a mark on each row instead of one blended score. For each stock you change it also shows <span data-tip="scenarios">Best, OK, Worst and Stress</span> outcomes. Nothing here is saved or placed.</p>' +
       '<div id="tc-rows">' + tc.rows.map(function (r, i) { return tcRowHtml(r, i, held); }).join("") + "</div>" +
       '<div class="row-actions tight" style="margin-top:8px"><button class="btn ghost small" id="tc-add" type="button">Add a change</button></div>' +
-      '<details style="margin-top:10px"' + (tc.bad.length ? " open" : "") + '><summary class="small-note" style="cursor:pointer">Paste changes</summary><div class="field" style="margin-top:6px"><label for="tc-paste">One per line: ticker, buy or sell, shares (start the amount with $ for dollars)</label><textarea id="tc-paste" rows="3" placeholder="AAPL,buy,10&#10;NVDA,sell,$5000"></textarea></div><button class="btn ghost small" id="tc-paste-add" type="button" style="margin-top:6px">Add these</button><p id="tc-paste-msg" class="small-note" role="status">' + (tc.bad.length ? "Skipped, not ticker,side,amount: " + esc(tc.bad.join("; ")) : "") + "</p></details>" +
+      '<details style="margin-top:10px"' + (tc.bad.length ? " open" : "") + '><summary class="small-note" style="cursor:pointer">Paste changes</summary><div class="field" style="margin-top:6px"><label for="tc-paste">One per line: ticker, buy or sell, shares (start the amount with $ for dollars)</label><textarea id="tc-paste" rows="3" placeholder="AAPL,buy,10&#10;NVDA,sell,$5000"></textarea></div><button class="btn ghost small" id="tc-paste-add" type="button" style="margin-top:6px">Add these</button><p id="tc-paste-msg" class="small-note" role="status">' + (tc.bad.length ? "Skipped, not ticker,side,amount: " + esc(tc.bad.join("; ")) + (tc.bad.some(function (l) { return /\$?\d{1,3},\d{3}/.test(l); }) ? ". Write amounts without commas, for example $1000: a comma starts a new field." : "") : "") + "</p></details>" +
       '<div class="fields" style="margin-top:10px"><div class="field"><label for="tc-mo">Horizon (months)</label><input id="tc-mo" type="number" min="1" max="120" step="1" value="' + tc.mo + '"><div class="row-actions tight">' +
       [[1, "1 month"], [6, "6 months"], [12, "1 year"]].map(function (h) { return '<button class="btn ghost small tc-h" type="button" data-mo="' + h[0] + '">' + h[1] + "</button>"; }).join("") + "</div></div>" +
       '<div class="field"><label for="tc-dr" data-tip="assumedReturn">Assumed return (%/yr)</label><input id="tc-dr" type="number" min="-50" max="50" step="1" value="' + tc.dr + '"></div></div>' +
@@ -736,23 +736,34 @@
   /* Tax note for a sell of a holding: gain or loss vs average cost, and the holding period. A US gain is long-term
      when held more than one year, so it turns long-term the day after the one-year anniversary of the acquired date. */
   function tcLongTermOn(acq) { var d = new Date(acq + "T00:00:00Z"); d.setUTCFullYear(d.getUTCFullYear() + 1); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+  /* Today's date in the user's own calendar, as YYYY-MM-DD. */
+  function localIso(d) { d = d || new Date(); var p = function (n) { return (n < 10 ? "0" : "") + n; }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+  /* Holding period by calendar date, not by 365 days of clock time: { days held, on: the date it turns long-term,
+     left: days until then, long, future: acquired after today }. Null with no usable date. today defaults to local today. */
+  function holdPeriod(acq, today) {
+    if (!acq || !/^\d{4}-\d{2}-\d{2}$/.test(acq) || !isFinite(Date.parse(acq))) return null;
+    today = today || localIso();
+    var dd = function (a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }, on = tcLongTermOn(acq);
+    return { days: dd(acq, today), on: on, left: Math.max(0, dd(today, on)), long: today >= on, future: acq > today };
+  }
   function tcTaxHtml(t, a, h0) {
     if (!h0) return "";
     var n = 0, R = 0; a.trades.forEach(function (x) { if (x.t === t && x.side === "sell") { n += x.n; R += x.n * x.px; } });
     if (!(n > 0)) return "";
-    var f = [];
+    var f = [], hp = holdPeriod(h0.acq);
     if (h0.acct === "ira") f.push("In an IRA or 401k, this sale is not taxed in the account.");
     else {
-      var g = R - n * (+h0.cost || 0), loss = g < 0;
-      f.push(loss ? "This sale realises a loss of " + usd(-g) + " against your average cost. It offsets capital gains plus up to $3,000 of ordinary income a year. Wash-sale rule: no " + t + " shares or options within 30 days before or after the sale, IRA included."
-        : "This sale realises a gain of " + usd(g) + " against your average cost.");
-      if (!h0.acq || !isFinite(Date.parse(h0.acq))) f.push("Add the acquired date on the Portfolio tab to see whether it is short-term or long-term.");
+      if (!(+h0.cost > 0)) f.push("Add your average cost on the Portfolio tab to see the gain or loss.");
       else {
-        var lt = tcLongTermOn(h0.acq), left = Math.ceil((Date.parse(lt) - Date.now()) / 86400000);
-        if (left <= 0) f.push("Held more than a year, so it is long-term.");
-        else f.push(loss ? "Held under a year, so it is a short-term loss. It turns long-term on " + lt + "." :
-          "Held under a year, so it is short-term and taxed as ordinary income. It turns long-term on " + lt + ", in " + left + " day" + (left === 1 ? "" : "s") + "; long-term rates are usually much lower.");
+        var g = R - n * +h0.cost, loss = g < 0;
+        f.push(loss ? "This sale realises a loss of " + usd(-g) + " against your average cost. It offsets capital gains plus up to $3,000 of ordinary income a year. Wash-sale rule: no " + t + " shares or options within 30 days before or after the sale, IRA included."
+          : "This sale realises a gain of " + usd(g) + " against your average cost.");
       }
+      if (!hp) f.push("Add the acquired date on the Portfolio tab to see whether it is short-term or long-term.");
+      else if (hp.future) f.push("The acquired date, " + h0.acq + ", is in the future: check it on the Portfolio tab.");
+      else if (hp.long) f.push("Held more than a year, so it is long-term.");
+      else f.push(+h0.cost > 0 && g < 0 ? "Held under a year, so it is a short-term loss. It turns long-term on " + hp.on + "." :
+        "Held under a year, so it is short-term and taxed as ordinary income. It turns long-term on " + hp.on + ", in " + hp.left + " day" + (hp.left === 1 ? "" : "s") + "; long-term rates are usually much lower.");
     }
     return '<p class="small-note tc-tax"><strong>Tax:</strong> ' + esc(f.join(" ")) + " Uses one average cost and the acquired date; your broker's lots may differ.</p>";
   }
@@ -853,7 +864,7 @@
     var el = $("tchanges"); if (!el) return;
     var onEdit = function (e) {
       var id = e.target.id;
-      if (id === "tc-mo") { var v = Math.round(+e.target.value); if (v >= 1 && v <= 120) { tc.mo = v; tcUpdate(); } return; }
+      if (id === "tc-mo") { var v = Math.round(+e.target.value); if (e.target.value !== "" && v >= 1 && v <= 120) { tc.mo = v; tcUpdate(); } else if (e.type === "change") e.target.value = tc.mo; return; }
       if (id === "tc-dr") { var d = +e.target.value; if (e.target.value !== "" && isFinite(d) && d > -100) { tc.dr = d; tcUpdate(); } return; }
       var row = e.target.closest(".tc-row"), f = (String(e.target.className).match(/\btc-(t|side|amt|unit|px|fund|from)\b/) || [])[1];
       if (!row || !f) return;
@@ -913,9 +924,9 @@
   function ctxFor() {
     var d = derive(), h = d.rows[+state.pick] || null;
     if (!h) return null;
-    var L = state.limits, days = daysSince(h.acq);
+    var L = state.limits, hp = holdPeriod(h.acq), days = hp && !hp.future ? hp.days : null;
     return { d: d, h: h, s: { ticker: h.t, shares: h.sh, cost: h.cost, price: h.price || h.cost, value: h.value, basis: h.sh * h.cost, plUsd: h.value - h.sh * h.cost,
-      pl: h.sh * h.cost ? (h.value - h.sh * h.cost) / (h.sh * h.cost) : 0, weight: h.w, maxw: L.maxStock / 100, days: days, taxable: h.acct !== "ira", port: d.base, sector: h.sector, breakeven: (h.price || h.cost) ? h.cost / (h.price || h.cost) - 1 : 0 } };
+      pl: h.sh * h.cost ? (h.value - h.sh * h.cost) / (h.sh * h.cost) : 0, weight: h.w, maxw: L.maxStock / 100, days: days, hp: hp, hasCost: h.cost > 0, taxable: h.acct !== "ira", port: d.base, sector: h.sector, breakeven: (h.price || h.cost) ? h.cost / (h.price || h.cost) - 1 : 0 } };
   }
   function taxLoss(s) {
     if (!s.taxable) return "In an IRA or 401k a loss gives no tax deduction, and the wash-sale rule can still apply across accounts.";
@@ -924,9 +935,11 @@
   function taxGain(s) {
     if (!s.taxable) return ["In an IRA or 401k, selling a gain is not taxed in the account."];
     var f = ["Selling realizes a gain of " + usd(s.plUsd) + ". Pair it with realized losses elsewhere if you have them, and sell the highest-cost lots first."];
-    if (s.days == null) f.push("Add the acquired date on the Portfolio tab for a holding-period check.");
-    else if (s.days >= 300 && s.days < 365) f.push("You are " + (365 - s.days) + " days from a one-year holding period. Long-term rates are usually much lower, so waiting may be worth real money.");
-    else if (s.days < 300) f.push("Held " + s.days + " days: this would be taxed as a short-term gain.");
+    var hp = s.hp;
+    if (!hp) f.push("Add the acquired date on the Portfolio tab for a holding-period check.");
+    else if (hp.future) f.push("The acquired date is in the future: check it on the Portfolio tab.");
+    else if (!hp.long && hp.left <= 65) f.push("You are " + hp.left + " day" + (hp.left === 1 ? "" : "s") + " from long-term: it turns long-term on " + hp.on + ". Long-term rates are usually much lower, so waiting may be worth real money.");
+    else if (!hp.long) f.push("Held " + hp.days + " days: this would be taxed as a short-term gain. It turns long-term on " + hp.on + ".");
     return f;
   }
   function exitTax(s) { return s.pl < 0 ? [taxLoss(s)] : s.pl > 0 ? taxGain(s) : []; }
@@ -1005,11 +1018,11 @@
   }
   function renderStatsPanel(c) {
     var s = c.s, h = c.h, cls = s.pl < 0 ? "neg" : "pos";
-    var rows = [["Position value", usd(s.value), ""], ["Cost basis", usd(s.basis), ""], ["Gain or loss", usd(s.plUsd) + " (" + sgn(s.pl) + ")", cls],
-      ["Gain needed to break even", s.price ? sgn(s.breakeven) : "n/a", s.breakeven > 0 ? "neg" : "pos"], ["Weight in portfolio", pct(s.weight) + " of " + state.limits.maxStock + "% max", s.weight > s.maxw ? "amb" : ""],
+    var rows = [["Position value", usd(s.value), ""], ["Cost basis", s.hasCost ? usd(s.basis) : "add your average cost", s.hasCost ? "" : "amb"], ["Gain or loss", s.hasCost ? usd(s.plUsd) + " (" + sgn(s.pl) + ")" : "n/a", s.hasCost ? cls : ""],
+      ["Gain needed to break even", s.price && s.hasCost ? sgn(s.breakeven) : "n/a", s.breakeven > 0 ? "neg" : "pos"], ["Weight in portfolio", pct(s.weight) + " of " + state.limits.maxStock + "% max", s.weight > s.maxw ? "amb" : ""],
       ["Sector", s.sector + (c.d.sectors[s.sector] ? " (" + pct(c.d.sectors[s.sector]) + ")" : ""), ""],
       [h.short ? "Volatility (" + h.n + " days since listing)" : "1y volatility", h.vol != null ? pct(h.vol, 0) : "n/a", ""], ["1y max drawdown", h.maxdd != null ? pct(h.maxdd, 0) : "n/a", h.maxdd != null && -h.maxdd > state.limits.ddBudget / 100 ? "amb" : ""],
-      ["Holding period", s.days == null ? "add acquired date" : s.days + " days" + (s.days >= 365 ? " (long-term)" : " (short-term)"), ""]];
+      ["Holding period", !s.hp ? "add acquired date" : s.hp.future ? "acquired date is in the future: check it" : s.hp.days + " days" + (s.hp.long ? " (long-term)" : " (short-term, long-term on " + s.hp.on + ")"), s.hp && s.hp.future ? "amb" : ""]];
     if (h.fallback) rows.unshift(["Price", "none: using cost", "amb"]);
     $("stats").innerHTML = rows.map(function (r) { return "<dt>" + r[0] + '</dt><dd class="' + r[2] + '">' + esc(r[1]) + "</dd>"; }).join("");
   }
@@ -1641,7 +1654,7 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
-  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate };
+  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod };
   loadState();
   bindLimits();
   bindStrategy();
