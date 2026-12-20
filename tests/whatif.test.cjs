@@ -155,19 +155,23 @@ async function setRange(page, id, v) { await page.evaluate(([i, x]) => { const e
     await decide(page, "AAPL · 14.3%");
     const rows = async () => page.$$eval("#wi-scen tbody tr", (trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((t) => t.textContent)));
     let t = await rows();
-    eq("scenario: default band is 1 sigma over 12 months, low = 100 x exp(-vol)", t[0][1], usd2(P * Math.exp(-vol)));
-    eq("scenario: high = 100 x exp(+vol)", t[2][1], usd2(P * Math.exp(vol)));
-    eq("scenario: plain row labels", t.map((r) => r[0]).join("|"), "Low end of the range|Today|High end of the range|Your target");
+    // Rows: Today, Best, OK, Worst, Your target. Best and Worst are 1.28 sd either side of OK (1 in 10 beyond each).
+    const Z = 1.2815515655446004;
+    eq("scenario: rows Today, Best, OK, Worst, Your target", t.map((r) => r[0]).join("|"), "Today|Best|OK|Worst|Your target");
+    eq("scenario: 12 months, best = 100 x exp(+1.28 vol)", t[1][1], usd2(P * Math.exp(Z * vol)));
+    eq("scenario: OK = the middle, $100 with no assumed return", t[2][1], usd2(P));
+    eq("scenario: worst = 100 x exp(-1.28 vol)", t[3][1], usd2(P * Math.exp(-Z * vol)));
+    check("scenario: the note says Best and Worst are 1 in 10", /Best and Worst are 1\.28σ either side of OK, so 1 outcome in 10 lies beyond each/.test(await page.textContent("#wi-scen")), (await page.textContent("#wi-scen")).slice(-400));
     check("scenario: slider reads in outcomes first, σ second", /^about 68% of outcomes \(±1\.0σ\)$/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
-    eq("scenario: today's row value 100 shares x $100 = $10,000, gain vs $8,000 cost = $2,000 (+25.0%)", t[1][3] + "|" + t[1][4], "$10,000|$2,000 (+25.0%)");
+    eq("scenario: today's row value 100 shares x $100 = $10,000, gain vs $8,000 cost = $2,000 (+25.0%)", t[0][3] + "|" + t[0][4], "$10,000|$2,000 (+25.0%)");
     check("scenario: target equal to today means a 50% chance", /about 50%/.test(await page.textContent("#wi-scen")), await page.textContent("#wi-scen"));
     await setRange(page, "wi-mo", 36);
     t = await rows();
-    eq("scenario: 36 months widens the band by sqrt(3)", t[0][1], usd2(P * Math.exp(-vol * Math.sqrt(3))));
+    eq("scenario: 36 months widens Worst by sqrt(3)", t[3][1], usd2(P * Math.exp(-Z * vol * Math.sqrt(3))));
     eq("scenario: horizon label updates", await page.textContent("#wi-mo-out"), "36 months");
     await setRange(page, "wi-mo", 12); await setRange(page, "wi-z", 2);
     t = await rows();
-    eq("scenario: 2 sigma band", t[0][1], usd2(P * Math.exp(-2 * vol)));
+    eq("scenario: range width 2 sigma leaves Worst at 1.28 sd", t[3][1], usd2(P * Math.exp(-Z * vol)));
     check("scenario: 2 sigma label says about 95%", /about 95%/.test(await page.textContent("#wi-z-out")), await page.textContent("#wi-z-out"));
     await setRange(page, "wi-z", 1);
     // Slider -> target: +20% gives $120; chance of ending at or above = 1 - Phi(ln(1.2) / vol).
@@ -176,7 +180,7 @@ async function setRange(page, id, v) { await page.evaluate(([i, x]) => { const e
     const want = Math.round((1 - phi(Math.log(1.2) / vol)) * 100);
     check("scenario: chance of ending at or above $120 matches 1 - Phi(ln 1.2 / sigma) = " + want + "%", new RegExp("at or above \\$120\\.00 after 12 months is about " + want + "%").test(await page.textContent("#wi-scen")), (await page.textContent("#wi-scen")).slice(0, 200));
     t = await rows();
-    eq("scenario: target row at $120 is 100 x 120 = $12,000, gain vs cost $4,000 (+50.0%)", t[3][3] + "|" + t[3][4], "$12,000|$4,000 (+50.0%)");
+    eq("scenario: target row at $120 is 100 x 120 = $12,000, gain vs cost $4,000 (+50.0%)", t[4][3] + "|" + t[4][4], "$12,000|$4,000 (+50.0%)");
     // Typed target below today flips the wording to 'at or below'.
     await page.fill("#wi-tgt", "80");
     const lowWant = Math.round(phi(Math.log(0.8) / vol) * 100);

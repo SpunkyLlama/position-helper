@@ -51,7 +51,7 @@ Same setup and the same demo bundle. It checks, with expected values worked out 
 - the market-value input setting the share count;
 - the volume columns (average daily volume, position as a share of it);
 - add-shares arithmetic: cost, new average cost, weight, sector weight, gain at today's price and at a target, paying from cash, and the limit flags;
-- the price scenario: band edges at 1 and 2 sigma and at 12 and 36 months, the slider and the typed target, and the model probability against a numerically integrated normal CDF;
+- the price scenario: rows Today, Best, OK, Worst, Your target; Best and Worst at 1.28 sigma (1 in 10 beyond each) at 12 and 36 months, unmoved by the range width slider (which now changes only the chart band, checked in `fan.test.cjs`); the slider and the typed target, and the model probability against a numerically integrated normal CDF;
 - descriptive stats for one stock and across the watchlist.
 
 Not covered: layout beyond the dark-mode and 390px overflow checks, and anything that needs a real bundle (real volume, real volatility). The yfinance volume parse was tested only against a fake `(ticker, field)` frame, like the rest of the live fetch.
