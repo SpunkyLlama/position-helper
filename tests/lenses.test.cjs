@@ -4,7 +4,13 @@
    THE CONTRACT
      docs/lenses.js sets window.LENSES, the table the owner edits: names, numbers, reasons and on/off. No logic.
      window.PositionHelper.checkLens(lens, e), with e from evaluate(), returns
-       { id, name, pass, miss, unknown, rules: [{ check, label, status: "pass" | "miss" | "unknown", detail }] }.
+       { id, name, pass, miss, unknown, rules: [{ check, label, status: "pass" | "miss" | "unknown", detail }],
+         checked, funds }.
+     Funds (owner's decision, 2026-12-22). The eight rules that read company filings leave funds out. funds lists the
+       tickers left out; checked is the share of what you hold that is in companies with filings, and is always shown,
+       so a pass on a small part can't look like a pass on the whole. There is no minimum. A fund is a ticker in
+       etf-holdings.json, or with a typed sector split, or with the whole word ETF in its name, or in the Bonds, Broad
+       Index or Commodities sector. A company with no filings is never left out: it stays unknown.
      Rules switched off are left out. Labels are written from the numbers, so they always match them.
      A rule about companies or holdings: any miss makes it a miss and names the tickers; otherwise any holding with no
        data makes it unknown; it passes only when every holding was checked and met it. Missing data never passes.
@@ -94,9 +100,10 @@ async function open(browser, base, holdings, extra, noFil) {
     is("cash: $2,000 of $10,000 meets 10%", await one({ check: "cash", min: 10 }, [H("AAPL", 8000)], { cash: 2000 }), "pass", /20\.0%/);
     is("cash: none is a miss", await one({ check: "cash", min: 10 }, [H("AAPL", 8000)]), "miss");
     is("held 3 years: a 1-year holding is named", await one({ check: "heldYears", min: 3 }, [H("AAPL", 500), H("MSFT", 500, { acq: yearsAgo(1) })]), "miss", /^MSFT 1\.0 years$/);
+    is("a fund still counts in rules that need no filings", await one({ check: "weightRange", min: 5, max: 20 }, [H("AAPL", 1500), H("SPY", 8500)]), "miss", /^SPY 85\.0%$/);
     is("held: no date is unknown", await one({ check: "heldYears", min: 3 }, [H("AAPL", 500), H("MSFT", 500, { acq: "" })]), "unknown", /MSFT/);
 
-    const A = [H("AAPL", 1000)], M = [H("AAPL", 1000), H("MSFT", 1000)], N = [H("NVDA", 1000)], J = [H("AAPL", 1000), H("JNJ", 1000)], X = [H("AAPL", 1000), H("SPY", 1000)];
+    const A = [H("AAPL", 1000)], M = [H("AAPL", 1000), H("MSFT", 1000)], N = [H("NVDA", 1000)], J = [H("AAPL", 1000), H("JNJ", 1000)], F = [H("AAPL", 2500), H("MSFT", 1500), H("SPY", 6000)];
     // MSFT gross margin: eleven quarters at 50% and one at 40% average 49.17%, so the low is 9.2 points under.
     is("gross margin: steady passes", await one({ check: "grossMargin", max: 5 }, A), "pass");
     is("gross margin: 9.2 points under its average", await one({ check: "grossMargin", max: 5 }, M), "miss", /^MSFT 9\.2 points$/);
@@ -121,9 +128,32 @@ async function open(browser, base, holdings, extra, noFil) {
 
     for (const r of [{ check: "grossMargin", max: 5 }, { check: "opMargin", max: 5 }, { check: "fcf" }, { check: "fcfSteady", min: 1, of: 12 }, { check: "shares", max: 1 }, { check: "interestCover", min: 5 }, { check: "debtYears", max: 4 }, { check: "priceFcf", max: 90 }]) {
       is(r.check + ": a company with gaps in its filings is unknown, never a pass", await one(r, J), "unknown", /JNJ/);
-      is(r.check + ": a fund has no filings, so unknown", await one(r, X), "unknown", /SPY/);
+      is(r.check + ": a fund is left out, and the share checked is shown", await one(r, [H("AAPL", 2500), H("SPY", 7500)]), "pass", /^1 company, 25\.0% of what you hold$/);
+      is(r.check + ": only funds held is unknown, not a pass", await one(r, [H("SPY", 1000), H("GLD", 1000)]), "unknown", /^Only funds held\.$/);
     }
-    is("a miss is still a miss when another holding has no data", await one({ check: "shares", max: 1 }, M.concat(X[1])), "miss", /MSFT \+2\.0%.*SPY/);
+    is("a miss is still a miss when another holding has no data", await one({ check: "shares", max: 1 }, M.concat(J[1])), "miss", /MSFT \+2\.0%.*JNJ/);
+
+    L = await run([{ check: "fcf" }, { check: "shares", max: 1 }], F);
+    check("AAPL 25%, MSFT 15%, SPY 60%: 40.0% checked, SPY left out", Math.abs(L.checked - 0.4) < 1e-9 && L.funds.join() === "SPY", JSON.stringify(L));
+    check("... a pass says what it covers", L.rules[0].status === "pass" && L.rules[0].detail === "all 2 companies, 40.0% of what you hold", JSON.stringify(L.rules[0]));
+    check("... a miss names only the company", L.rules[1].status === "miss" && L.rules[1].detail === "MSFT +2.0%", JSON.stringify(L.rules[1]));
+    L = await run([{ check: "fcf" }], [H("AAPL", 2500), H("JNJ", 1500), H("SPY", 6000)]);
+    check("a company with no data beside a fund: still unknown, naming only the company", L.rules[0].status === "unknown" && L.rules[0].detail === "No data for JNJ" && L.funds.join() === "SPY", JSON.stringify(L));
+    L = await run([{ check: "fcf" }], [H("AAPL", 2500), H("XOM", 2500), H("SPY", 5000)]);
+    check("checked counts only companies with filings: XOM has none", Math.abs(L.checked - 0.25) < 1e-9 && L.rules[0].status === "unknown", JSON.stringify(L));
+    L = await run([{ check: "fcf" }], [H("AAPL", 5000), H("SPY", 2500), H("SPY", 2500, { acct: "ira" })]);
+    check("a fund in two accounts is named once", L.funds.join() === "SPY" && Math.abs(L.checked - 0.5) < 1e-9, JSON.stringify(L));
+    L = await run([{ check: "fcf" }], M);
+    check("no funds: everything checked, none left out", L.checked === 1 && L.funds.length === 0 && L.rules[0].detail === "all 2 companies, 100.0% of what you hold", JSON.stringify(L));
+
+    const funds = async (h, x) => (await run([{ check: "fcf" }], h, x)).funds.join();
+    check("fund by its name (SPY), or its sector (AGG, TLT, GLD)", (await funds(["SPY", "AGG", "TLT", "GLD"].map((t) => H(t, 1000)))) === "SPY,AGG,TLT,GLD", "");
+    check("Netflix is not a fund, though its name contains etf", (await funds([H("NFLX", 1000)])) === "", "");
+    check("a ticker the app doesn't know is not a fund", (await funds([H("ZZZ", 1000)])) === "", "");
+    check("fund by a typed sector split", (await funds([H("ZZZ", 1000)], { strategy: { etfSplits: { ZZZ: { Technology: 50 } } } })) === "ZZZ", "");
+    await page.setInputFiles("#data-file", { name: "etf.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ generated: "2026-12-22", funds: { ZZZ: { asOf: "2026-09-30", holdings: { AAPL: 7 }, matched: 1, count: 9 } }, skipped: {} })) });
+    await page.waitForFunction(() => /ZZZ/.test(document.getElementById("etf-badge").textContent));
+    check("fund by etf-holdings.json", (await funds([H("ZZZ", 1000)])) === "ZZZ", "");
     is("no holdings: unknown", await one({ check: "fcf" }, []), "unknown");
     is("a missing number is unknown and says so", await one({ check: "priceFcf" }, A), "unknown", /lenses\.js/);
     is("a check the app doesn't know is unknown", await one({ check: "nonsense", max: 1 }, A), "unknown", /lenses\.js/);
@@ -176,11 +206,25 @@ async function open(browser, base, holdings, extra, noFil) {
     check("Test changes: an unchanged lens is the same", /same$/.test(await row("two")), await row("two"));
     await page.selectOption(".tc-side", "buy"); await page.selectOption(".tc-fund", "margin"); await page.fill(".tc-amt", "10");
     check("Test changes: borrowing moves away from a no-margin style", (await row("two")) === "Style <two> rules|1 pass, 0 miss, 0 unknown|0 pass, 1 miss, 0 unknown|worse", await row("two"));
-    await page.fill(".tc-t", "SPY"); await page.dispatchEvent(".tc-t", "change"); await page.selectOption(".tc-fund", "new");
+    await page.fill(".tc-t", "XOM"); await page.dispatchEvent(".tc-t", "change"); await page.selectOption(".tc-fund", "new");
     check("Test changes: a buy with no filings makes the mark unknown", /unknown$/.test(await row("one")) && /1 unknown/.test(await row("one")), await row("one"));
     check("Test changes: a switched-off lens has no row", (await row("three")) === "", await row("three"));
     check("panel: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
+
+    // One style with only company rules. MSFT (+2.0%) misses the share-count rule; AAPL passes both.
+    lensFile = 'window.LENSES = [{ id: "one", name: "Style one", about: "A.", cannotSee: "B.", rules: [{ check: "fcf", why: "Reason A." }, { check: "shares", max: 1, why: "Reason B." }] }];';
+    const fp = await open(browser, base, [H("AAPL", 2500), H("MSFT", 1500), H("SPY", 6000)]);
+    await fp.click('#lenses details[data-lens="one"] summary');
+    const say = await fp.innerText('#lenses details[data-lens="one"]');
+    check("panel: says how much was checked and which funds were left out", /Company rules checked 40\.0% of what you hold\. Left out as funds: SPY\./.test(say), say);
+    const tcRow = () => fp.$$eval('#tc-table tr[data-k="lens:one"] td', (x) => x.map((y) => y.textContent.trim()).join("|"));
+    await fp.fill(".tc-t", "SPY"); await fp.selectOption(".tc-fund", "swap"); await fp.selectOption(".tc-from", "MSFT"); await fp.fill(".tc-amt", "15");
+    check("Test changes: swapping the failing stock for SPY is shown, not better", (await tcRow()) === "1 pass, 1 miss, 0 unknown, 40.0% checked|2 pass, 0 miss, 0 unknown, 25.0% checked|shown", await tcRow());
+    await fp.fill(".tc-t", "AAPL"); await fp.dispatchEvent(".tc-t", "change");
+    check("Test changes: swapping it for AAPL, with as much checked, is better", (await tcRow()) === "1 pass, 1 miss, 0 unknown, 40.0% checked|2 pass, 0 miss, 0 unknown, 40.0% checked|better", await tcRow());
+    check("funds: no page errors", fp.errs.length === 0, fp.errs.join("; "));
+    await fp.context().close(); lensFile = MINE;
 
     const plain = await open(browser, base, [H("AAPL", 4000), H("MSFT", 6000)], {}, true);
     check("panel: there on a plain page load, before any file is loaded", (await plain.locator("#lenses details[data-lens]").count()) === 2, "");
