@@ -49,15 +49,17 @@ As of 2026-12-20: `main` at `0ed843d`. All 19 browser suites pass (618 checks), 
 
 ### 3d: N-PORT look-through (next)
 
-- [ ] Decide with the owner how to match N-PORT holdings to tickers. N-PORT lists issuer name and CUSIP, not ticker;
-      the plan matches watchlist tickers where it can and groups the rest as other.
-- [ ] Save one public N-PORT filing as a test sample, so the parser test runs with no network.
-- [ ] Red tests: the parser on the sample; overlap ("NVDA 4% direct + 3% via QQQ"); the per-stock limit on the
-      combined weight; the filing date shown.
-- [ ] Build `scripts/fetch_etf_holdings.py`, which writes `out/etf-holdings.json` with the as-of date and top
-      holdings. Read sec.gov's `robots.txt` first, and send the SEC's required User-Agent without personal details.
-- [ ] Add the Python test as its own step in `.github/workflows/tests.yml`. Python tests are named there one by
-      one; browser suites are picked up by a glob.
+- [x] Decide with the owner how to match N-PORT holdings to tickers. Owner chose an ISIN map (2026-12-22):
+      `etf_isins.csv`. N-PORT has no tickers; ISIN is the only identifier on every holding (CUSIP is blank for
+      Linde and Medtronic, LEI is missing for Chevron, names confuse the two Honeywells).
+- [x] Save one public N-PORT filing as a test sample: `tests/nport-sample-spy.xml` (SPY, 2026-09-30, 11 of 504
+      holdings, signer's name removed) and `tests/nport-sample.hdr.sgml` (one header from a multi-fund trust).
+- [x] Red tests for the script: `tests/fetch_etf_holdings.test.py`.
+- [x] Build `scripts/fetch_etf_holdings.py`, which writes `out/etf-holdings.json`. Checked live on 2026-12-22:
+      7 watchlist funds found; GLD has no N-PORT (grantor trust).
+- [x] Add the Python test as its own step in `.github/workflows/tests.yml`.
+- [ ] Red tests for the app half: overlap ("NVDA 4% direct + 3% via QQQ"); the per-stock limit on the combined
+      weight; the as-of date shown.
 - [ ] App: load the holdings file, show overlap, and check per-stock limits on the combined figure. Where a fund
       has both, decide whether N-PORT data replaces the typed sector split.
 
