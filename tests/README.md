@@ -174,3 +174,11 @@ node tests/twoaccounts.test.cjs
 ```
 
 Splitting a holding across a taxable account and an IRA must not change any portfolio-level answer. The suite opens the same portfolio whole and split, and requires the Balance check, Test changes, Portfolio what-if and descriptive stats to read the same. It also checks the limit, targets, correlation and effective N by hand, Decide's room and trim figures, and that margin math still leaves the IRA out.
+
+## Picking the account in Test changes
+
+```
+node tests/pickaccount.test.cjs
+```
+
+When a stock is held in several rows, a change in Test changes needs you to pick the account, and is left out until you do. The suite checks the engine (`applyChanges` with `row` and `fromRow`), the Account and Holding to sell lists, one tax line per account sold, that a pro-rata buy never sells the same stock in another account, and that money from an IRA sale never repays the margin loan.
