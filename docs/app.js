@@ -206,7 +206,12 @@
       }
       iraC = Math.min(iraC, C);
       trades.push({ t: t, side: "buy", n: n, px: P });
-      if (h) { var sh0 = +h.sh; h.cost = String((sh0 * (+h.cost || 0) + cost) / (sh0 + n)); h.sh = String(sh0 + n); }
+      if (h) {
+        // Shares with no cost make the average unknown, not lower. With no other price, keep the one typed for this buy.
+        var sh0 = +h.sh || 0, blind = sh0 > 0 && !(+h.cost > 0);
+        if (blind && !(mkt(h, t) > 0)) h.ovr = String(P);
+        h.cost = blind ? "" : String((sh0 * (+h.cost || 0) + cost) / (sh0 + n)); h.sh = String(sh0 + n);
+      }
       else H.push(S[pk.ix.length > 1 ? pk.i : S.length] = { t: t, sh: String(n), cost: String(P), acq: new Date().toISOString().slice(0, 10), acct: pk.ix.length > 1 && src[pk.i].acct === "ira" ? "ira" : "taxable", ovr: DATA && DATA.tickers[t] ? "" : (+c.px > 0 ? String(P) : "") });
     });
     M.loan = loan > 0 ? String(loan) : (M.loan === "" ? "" : "0");
@@ -936,7 +941,7 @@
   function tcPicked(hold, t) { var i = hold ? state.holdings.indexOf(hold) : -1; return rowsOf(state.holdings, t).length > 1 && rowsOf(state.holdings, t).indexOf(i) >= 0 ? i : -1; }
   function tcRowName(i, ix, full) {
     var h = state.holdings[i], twin = ix.some(function (k) { return k !== i && (state.holdings[k].acct === "ira") === (h.acct === "ira"); });
-    return (h.acct === "ira" ? "IRA" : "Taxable") + " · " + +(+h.sh).toFixed(4) + " shares" + (full ? " at " + usd2(+h.cost || 0) : "") + (twin ? " · " + (h.acq ? "acquired " + h.acq : "no date") : "");
+    return (h.acct === "ira" ? "IRA" : "Taxable") + " · " + +(+h.sh).toFixed(4) + " shares" + (full ? costTxt(+h.cost) : "") + (twin ? " · " + (h.acq ? "acquired " + h.acq : "no date") : "");
   }
   /* The Account list, only for a stock held in more than one row. Nothing is chosen until the user does. */
   function tcAcctHtml(r, i) {
@@ -1070,6 +1075,8 @@
     var w = wiAt(P, vol, mo / 12, Z10, 100, dr);
     return [["best", "Best", "1 in 10 outcomes is better", w.hi], ["ok", "OK", "the middle, at your assumed return", w.mid], ["worst", "Worst", "1 in 10 outcomes is worse", w.lo]];
   }
+  function shTxt(n) { return String(+n.toFixed(4)); }
+  function costTxt(c) { return c > 0 ? " at " + usd2(c) : ", cost unknown"; }
   /* A stock over every row: all its shares, at their average cost (0, unknown, if any row's is). */
   function wholeOf(H, t) {
     var x = rowsOf(H, t).map(function (i) { return H[i]; }), sh = 0, paid = 0;
@@ -1083,16 +1090,16 @@
     var P = r.price || r.cost; if (!(P > 0)) return "";
     var vol = r.vol, mu = Math.log(1 + tc.dr / 100), sh0 = h0 ? +h0.sh : 0, c0 = h0 ? +h0.cost : 0, sh1 = h1 ? +h1.sh : 0, c1 = h1 ? +h1.cost : 0;
     var B = 0, R = 0; a.trades.forEach(function (x) { if (x.t === t) { if (x.side === "buy") B += x.n * x.px; else R += x.n * x.px; } });
-    var shTxt = function (sh, c) { return sh > 0 ? +sh.toFixed(4) + " at " + usd2(c) : "none"; };
+    var held = function (sh, c) { return sh > 0 ? shTxt(sh) + costTxt(c) : "none"; }, blind = sh0 > 0 && !(c0 > 0);
     var be = function (sh, c) { return sh > 0 && c > 0 ? 1 - c / P : null; };
     var beTxt = function (sh, c) { var v = be(sh, c); return v == null ? "n/a" : v >= 0 ? pct(v) : "below cost: needs a " + pct(c / P - 1) + " rise"; };
     var chance = function (c, months) { var tt = months / 12; return normCdf((Math.log(P / c) + mu * tt) / (vol * Math.sqrt(tt))); };
     var chTxt = function (sh, c) { return sh > 0 && c > 0 && vol != null ? [1, 6, 12].map(function (k) { return pct(chance(c, k), 0); }).join(", ") : "n/a"; };
     var rng = function (sh) { if (!(sh > 0) || vol == null) return "n/a"; var w = wiAt(P, vol, mo / 12, 1, 100, tc.dr); return usd(sh * w.lo) + " to " + usd(sh * w.hi); };
-    var rows = [["shares", "Shares and average cost", shTxt(sh0, c0), shTxt(sh1, c1), "shown"],
+    var rows = [["shares", "Shares and average cost", held(sh0, c0), held(sh1, c1), "shown"],
       ["breakeven", "Price fall to break-even", beTxt(sh0, c0), beTxt(sh1, c1), sh0 > 0 && sh1 > 0 ? tcMark(be(sh0, c0), be(sh1, c1), false) : "shown"],
       ["range", "Likely position range at " + tcMonths(mo) + " (about 2 in 3 chance)", rng(sh0), rng(sh1), "shown"],
-      ["chance", "Chance it ends above average cost: 1 month, 6 months, 1 year", chTxt(sh0, c0), chTxt(sh1, c1), vol != null && sh0 > 0 && sh1 > 0 ? tcMark(chance(c0, mo), chance(c1, mo), false) : "shown"]];
+      ["chance", "Chance it ends above average cost: 1 month, 6 months, 1 year", chTxt(sh0, c0), chTxt(sh1, c1), vol != null && sh0 > 0 && sh1 > 0 ? c0 > 0 && c1 > 0 ? tcMark(chance(c0, mo), chance(c1, mo), false) : "unknown" : "shown"]];
     var h = '<div class="tc-pos" data-t="' + esc(t) + '"><h3 style="margin-top:18px">' + esc(t) + " at " + usd2(P) + "</h3>" +
       (r.short && vol != null ? '<p class="small-note">' + esc(t) + "'s figures use " + pct(vol, 0) + " volatility from " + r.n + " days since listing, so treat them as rough.</p>" : "") + tcTaxHtml(t, a, e0) +
       '<div class="table-scroll"><table class="tc-pos-table"><thead><tr><th>' + esc(t) + '</th><th class="num">As held</th><th class="num">After the change</th><th>Mark</th></tr></thead><tbody>' +
@@ -1104,8 +1111,8 @@
     return h + '<h4 style="margin-top:12px"><span data-tip="scenarios">' + esc(t) + " in " + tcMonths(mo) + '</span>: as held, and after the change</h4><div class="table-scroll"><table class="tc-scen"><thead><tr><th>Scenario</th><th class="num">Price</th><th class="num">As held: vs cost</th><th class="num">After the change: vs cost</th><th class="num">What the change adds</th></tr></thead><tbody>' +
       sc.map(function (x) {
         var X = x[3], hold = sh0 * X - basis0, after = sh1 * X - basis0 - B + R, add = after - hold;
-        return '<tr data-k="' + x[0] + '"><th scope="row">' + x[1] + '<span class="sub">' + esc(x[2]) + '</span></th><td class="num px">' + usd2(X) + '</td><td class="num hold ' + cl(hold) + '">' + usd(hold) + '</td><td class="num after ' + cl(after) + '">' + usd(after) + '</td><td class="num adds ' + cl(add) + '">' + usd(add) + "</td></tr>";
-      }).join("") + '</tbody></table></div><p class="small-note">Gains and losses are against your cost, and "after" includes any gain the change realises. Best and Worst are 1.28σ either side of the middle on ' + (r.short ? "this short window's" : "the past year's") + " volatility, with your assumed return. Real falls can be larger, which is what Stress is for. Not a forecast. Taxes and trading costs are not included.</p></div>";
+        return '<tr data-k="' + x[0] + '"><th scope="row">' + x[1] + '<span class="sub">' + esc(x[2]) + '</span></th><td class="num px">' + usd2(X) + '</td><td class="num hold ' + (blind ? "" : cl(hold)) + '">' + (blind ? "n/a" : usd(hold)) + '</td><td class="num after ' + (blind ? "" : cl(after)) + '">' + (blind ? "n/a" : usd(after)) + '</td><td class="num adds ' + cl(add) + '">' + usd(add) + "</td></tr>";
+      }).join("") + '</tbody></table></div><p class="small-note">' + (blind ? "Add your average cost on the Portfolio tab to see gains and losses against it. " : "") + 'Gains and losses are against your cost, and "after" includes any gain the change realises. Best and Worst are 1.28σ either side of the middle on ' + (r.short ? "this short window's" : "the past year's") + " volatility, with your assumed return. Real falls can be larger, which is what Stress is for. Not a forecast. Taxes and trading costs are not included.</p></div>";
   }
   /* The before and after table's rows, for Test changes and for each plan in Compare plans, so the two can't disagree:
      [{ k: key, label, b: before, a: after, mark, wt: which horizon it matters to, tip }]. p0 and p1 are the portfolios, ts the
@@ -1588,19 +1595,21 @@
      at the average cost then held, so the average cost does not change and gain = shares x (price - average cost). */
   function ladderCalc(c) {
     var s = c.s, P = s.price, sh = s.shares || 0, basis = s.basis || 0, out = { rows: [], bought: 0, buyCost: 0, sold: 0, proceeds: 0, realized: 0, clamped: false }, i;
+    var known = !(sh > 0) || s.hasCost;   // is the average cost of what is left known? realized is null once a sale's isn't
     for (i = 0; i < wi.ladder.length; i++) {
       var r = wi.ladder[i], px = parseFloat(r.px), n = parseFloat(r.sh), row = { i: i, side: r.side, ok: px > 0 && n > 0 };
       if (row.ok) {
         if (r.side === "sell") {
           if (n > sh) { n = sh; out.clamped = true; }
           var avg = sh > 0 ? basis / sh : 0;
-          row.n = n; row.flow = n * px; out.realized += n * (px - avg); basis -= n * avg; sh -= n; out.sold += n; out.proceeds += n * px;
+          row.n = n; row.flow = n * px; if (!known && n > 0) out.realized = null; else if (out.realized != null) out.realized += n * (px - avg); basis -= n * avg; sh -= n; out.sold += n; out.proceeds += n * px;
+          if (!(sh > 1e-9)) known = true;
         } else { row.n = n; row.flow = -n * px; basis += n * px; sh += n; out.bought += n; out.buyCost += n * px; }
-        row.px = px; row.shAfter = sh; row.avgAfter = sh > 0 ? basis / sh : null;
+        row.px = px; row.shAfter = sh; row.avgAfter = sh > 0 ? basis / sh : null; row.known = known;
       }
       out.rows.push(row);
     }
-    out.sh = sh; out.basis = basis; return out;
+    out.sh = sh; out.basis = basis; out.known = known; return out;
   }
   function ladderOutHtml(c) {
     var s = c.s, d = c.d, P = s.price, vol = c.h.vol, L = state.limits, cash = +state.cash || 0, k = ladderCalc(c), any = k.rows.some(function (r) { return r.ok; });
@@ -1609,7 +1618,7 @@
     var body = k.rows.map(function (r) {
       if (!r.ok) return "<tr><td>" + (r.i + 1) + '</td><td colspan="8" class="sub">incomplete: needs a price and shares</td></tr>';
       var touch = vol != null ? wiTouch(P, r.px, vol, t) : null;
-      return "<tr><td>" + (r.i + 1) + "</td><td>" + (r.side === "sell" ? "Sell" : "Buy") + '</td><td class="num">' + usd2(r.px) + '</td><td class="num">' + sgn(r.px / P - 1) + '</td><td class="num">' + +r.n.toFixed(4) + '</td><td class="num ' + (r.flow < 0 ? "neg" : "pos") + '">' + (r.flow < 0 ? "−" : "+") + usd(Math.abs(r.flow)) + '</td><td class="num">' + +r.shAfter.toFixed(4) + '</td><td class="num">' + (r.avgAfter != null ? usd2(r.avgAfter) : "none") + '</td><td class="num">' + (touch != null ? pct(touch, 0) : "n/a") + "</td></tr>";
+      return "<tr><td>" + (r.i + 1) + "</td><td>" + (r.side === "sell" ? "Sell" : "Buy") + '</td><td class="num">' + usd2(r.px) + '</td><td class="num">' + sgn(r.px / P - 1) + '</td><td class="num">' + +r.n.toFixed(4) + '</td><td class="num ' + (r.flow < 0 ? "neg" : "pos") + '">' + (r.flow < 0 ? "−" : "+") + usd(Math.abs(r.flow)) + '</td><td class="num">' + +r.shAfter.toFixed(4) + '</td><td class="num">' + (r.avgAfter != null ? r.known ? usd2(r.avgAfter) : "unknown" : "none") + '</td><td class="num">' + (touch != null ? pct(touch, 0) : "n/a") + "</td></tr>";
     }).join("");
     var table = '<div class="table-scroll"><table id="wi-lad-table"><thead><tr><th>#</th><th>Side</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Shares</th><th class="num">Cash in (+) or out (−)</th><th class="num">Shares after</th><th class="num">Avg cost after</th><th class="num" data-tip="touch">Chance price touches it within ' + mo + " mo</th></tr></thead><tbody>" + body + "</tbody></table></div>";
     var T = wiTarget(P), newSh = k.sh, newVal = newSh * P;
@@ -1621,11 +1630,11 @@
     var rows = [["Shares bought / sold", +k.bought.toFixed(4) + " / " + +k.sold.toFixed(4), ""],
       ["Spent on buys / received from sells", usd(k.buyCost) + " / " + usd(k.proceeds), ""]].concat(d.margin.loan > 0 || a.onM ? [["Margin loan", usd(d.margin.loan) + " → " + usd(a.loan), ""]] : []).concat([
       ["Shares held", (s.shares || 0) + " → " + +newSh.toFixed(4), ""],
-      ["Average cost", (s.shares ? usd2(s.cost) : "none") + " → " + (newSh > 0 ? usd2(k.basis / newSh) : "none"), ""],
-      ["Gain realised by the sells (vs average cost, before tax)", k.sold ? usd(k.realized) : "none", mk(k.realized)],
+      ["Average cost", (s.shares ? s.hasCost ? usd2(s.cost) : "unknown" : "none") + " → " + (newSh > 0 ? k.known ? usd2(k.basis / newSh) : "unknown" : "none"), ""],
+      ["Gain realised by the sells (vs average cost, before tax)", k.realized == null ? "n/a" : k.sold ? usd(k.realized) : "none", mk(k.realized)],
       ["Position value at today's price", usd(s.value) + " → " + usd(newVal), ""],
-      ["Remaining position vs cost, at today's price", k.basis ? usd(unrealNow) + " (" + sgn(unrealNow / k.basis) + ")" : "n/a", mk(unrealNow)],
-      ["Remaining position vs cost, at your target " + usd2(T), k.basis ? usd(unrealTgt) + " (" + sgn(unrealTgt / k.basis) + ")" : "n/a", mk(unrealTgt)],
+      ["Remaining position vs cost, at today's price", k.basis && k.known ? usd(unrealNow) + " (" + sgn(unrealNow / k.basis) + ")" : "n/a", k.known ? mk(unrealNow) : ""],
+      ["Remaining position vs cost, at your target " + usd2(T), k.basis && k.known ? usd(unrealTgt) + " (" + sgn(unrealTgt / k.basis) + ")" : "n/a", k.known ? mk(unrealTgt) : ""],
       ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", overStock(wNew, L.maxStock) ? "amb" : ""],
       [s.sector + " sector weight", pct(secOld) + " → " + pct(secNew) + " of " + L.maxSector + "% max", s.sector !== "Unknown" && secNew > L.maxSector / 100 ? "amb" : ""],
       ["Portfolio's typical swing in a year", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (pvNew != null ? pct(pvNew) : "n/a"), pvNew != null && pvNew > L.volBudget / 100 ? "amb" : ""],
@@ -1682,14 +1691,14 @@
     var wRow = B ? newVal / B : 0, wNew = wRow + (B ? s.other / B : 0), secOld = d.sectors[s.sector] || 0, secNew = B ? (secOld * d.base + n * P) / B : 0;
     var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wRow : (B ? r.w * d.base / B : 0), vol: r.vol }; });
     var pvNew = portVol(items), mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; };
-    var addNow = n * (P - px), addTgt = n * (T - px), posTgt = newSh * T - newBasis;
+    var addNow = n * (P - px), addTgt = n * (T - px), posTgt = newSh * T - newBasis, blind = s.shares > 0 && !s.hasCost;
     var rows = [["Cost of purchase", usd(cost) + (wi.fromCash ? " from cash" : a.onM ? " on margin" : ""), ""]].concat(d.margin.loan > 0 || a.onM ? [["Margin loan", usd(d.margin.loan) + " → " + usd(a.loan), ""]] : []).concat([
       ["Shares", (s.shares || 0) + " → " + +newSh.toFixed(4), ""],
-      ["Average cost", (s.shares ? usd2(s.cost) : "none") + " → " + usd2(newBasis / newSh), ""],
+      ["Average cost", blind ? "unknown → unknown" : (s.shares ? usd2(s.cost) : "none") + " → " + usd2(newBasis / newSh), ""],
       ["Position value at today's price", usd(s.value) + " → " + usd(newVal), ""],
       ["Added shares, gain or loss at today's price", usd(addNow), mk(addNow)],
       ["Added shares, gain or loss at your target " + usd2(T), usd(addTgt), mk(addTgt)],
-      ["Whole position vs your cost, at target", usd(posTgt) + (newBasis ? " (" + sgn(posTgt / newBasis) + ")" : ""), mk(posTgt)],
+      ["Whole position vs your cost, at target", blind ? "n/a" : usd(posTgt) + (newBasis ? " (" + sgn(posTgt / newBasis) + ")" : ""), blind ? "" : mk(posTgt)],
       ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", overStock(wNew, L.maxStock) ? "amb" : ""],
       [s.sector + " sector weight", pct(secOld) + " → " + pct(secNew) + " of " + L.maxSector + "% max", s.sector !== "Unknown" && secNew > L.maxSector / 100 ? "amb" : ""],
       ["Portfolio's typical swing in a year", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (pvNew != null ? pct(pvNew) : "n/a"), pvNew != null && pvNew > L.volBudget / 100 ? "amb" : ""],
@@ -1765,7 +1774,6 @@
      the starting amount is in use, else what was typed. Nothing here is saved. */
   var PLANS = [["hold", "Hold"], ["trim", "Trim"], ["add", "Add"], ["exit", "Exit"]];
   var pl = { key: "", amt: {}, fund: "new", all: false };
-  function shTxt(n) { return String(+n.toFixed(4)); }
   /* The starting amounts: { trim, add, exit }, each { n: shares, or null for none, msg }. */
   function planStarts(c) {
     var s = c.s, d = c.d, L = state.limits, P = s.price, x = throughOf(d.through, s.ticker), st = stockOf(d, s.ticker), out = {};
@@ -1840,7 +1848,7 @@
     });
     var own = function (k, label, f, tip) { var x = by[k] = { k: k, label: label, tip: tip, c: {} }; cols.forEach(function (o) { if (o.on) x.c[o.k] = f(o); }); };
     var noCost = +w0.sh > 0 && !(+w0.cost > 0), gain = function (o, X) { return +o.w.sh * X - +w0.sh * +w0.cost - o.B + o.R; };
-    own("shares", "Shares and average cost", function (o) { return [+o.w.sh > 0 ? shTxt(+o.w.sh) + (noCost || !(+o.w.cost > 0) ? ", cost unknown" : " at " + usd2(+o.w.cost)) : "none", ""]; });
+    own("shares", "Shares and average cost", function (o) { return [+o.w.sh > 0 ? shTxt(+o.w.sh) + costTxt(+o.w.cost) : "none", ""]; });
     own("tax", "Gain or loss for tax", function (o) { return [planTax(c, o.k, o.n), ""]; });
     scenarios(P, c.h.vol || 0, mo, dr).forEach(function (x) {
       own(x[0], x[1] + " in " + tcMonths(mo) + ", against your cost", function (o) { var v = gain(o, x[3]); return c.h.vol == null || noCost ? ["n/a", ""] : [usd(v), o.k === "hold" ? "" : Math.abs(v - gain(cols[0], x[3])) < 0.005 ? "same" : tcMark(gain(cols[0], x[3]), v, false)]; }, "scenarios");
@@ -2138,7 +2146,7 @@
   /* ============ CSV import/export of holdings ============ */
   function exportCSV() {
     var blank = function (v) { return v == null ? "" : v; };
-    var csv = "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\n" + state.holdings.map(function (h) { return [q(h.t), h.sh || 0, h.cost || 0, h.acq || "", h.acct || "taxable", h.ovr || "", roleOf(h.role) || "", blank(h.tgtLo), blank(h.tgtHi)].join(","); }).join("\n") + "\n";
+    var csv = "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\n" + state.holdings.map(function (h) { return [q(h.t), h.sh || 0, +h.cost > 0 ? h.cost : "", h.acq || "", h.acct || "taxable", h.ovr || "", roleOf(h.role) || "", blank(h.tgtLo), blank(h.tgtHi)].join(","); }).join("\n") + "\n";
     try {
       var url = URL.createObjectURL(new Blob([csv], { type: "text/csv" })), a = document.createElement("a");
       a.href = url; a.download = "holdings.csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);

@@ -198,3 +198,11 @@ node tests/plans.test.cjs
 ```
 
 Hold, trim, add and exit side by side on the Decide tab. The example's numbers are worked out by hand. The suite also checks each starting amount, each way to pay for the add, a stock in two accounts, shares held through funds and missing data, and requires every row to equal Test changes given the same trade.
+
+## Missing average cost
+
+```
+node tests/nocost.test.cjs
+```
+
+A holding with no average cost has an unknown cost, never $0. The suite checks the engine, Test changes, the What if add box and ladder, and Export CSV: anything that needs the cost says so, and everything else still shows.
