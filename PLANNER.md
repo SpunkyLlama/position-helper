@@ -76,8 +76,7 @@ only this file), and CI runs them on every PR.
 ### 7: Investor lenses (built, rules waiting for the owner)
 
 - [ ] The owner edits the rules in `docs/lenses.js`. Lines marked "Draft" have numbers Claude picked.
-- [ ] Owner decides: a fund has no company filings, so holding one makes the company rules unknown. Leave funds out of
-      those rules instead?
+- [x] Owner decided (2026-12-22): funds are left out of the company rules, and the lens shows how much was checked.
 - [x] Red tests: `tests/lenses.test.cjs`. Missing filings give unknown, never pass.
 - [x] A `LENSES` table, a pass and miss summary on the Portfolio tab, and one row per lens in Test changes.
 
