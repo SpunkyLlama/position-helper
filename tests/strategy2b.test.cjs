@@ -16,7 +16,8 @@
                            numbers, or "" when blank) and a remove button [data-st-del]. data-s holds the sector.
      CSV (Export CSV and Import CSV):
        Header: ticker,shares,cost,acquired,account,price_override,role,target_min,target_max
-       Import reads the three new columns; an old CSV without them still imports with them blank. A role that is
+       Import reads the three new columns. Into an empty portfolio, an old CSV without them imports with them blank;
+       over holdings you have, it keeps yours (step 6, tests/import.test.cjs). A role that is
        not one of the five is left blank and the toast says how many.
        Sector targets and horizon are not in the holdings CSV: they stay with the strategy in this browser.
    Not in 2b: presets (Long-term growth, Balanced, Income, Short-term trading), and anything that uses the horizon. */
@@ -165,22 +166,30 @@ async function section(name, fn) {
     const aaLine = lines.find((l) => l.startsWith('"AAPL"') || l.startsWith("AAPL"));
     check("export: a holding without role or target ends with three blanks", !!aaLine && /,,,$/.test(aaLine), aaLine);
 
-    await importCSV(page, DRIFT);
-    check("import: an old CSV still imports all 7 holdings", (await saved(page)).holdings.length === 7, "got " + (await saved(page)).holdings.length);
+    // Step 6 (owner's decision, 2026-12-22): an import updates holdings and never blanks what the file doesn't have.
+    await page.setInputFiles("#import-file", { name: "h.csv", mimeType: "text/csv", buffer: DRIFT });
+    await page.waitForSelector("#im-sum");
+    check("import: an old CSV of the same holdings changes nothing", /^0 changed, 0 new, 7 the same/.test(await page.innerText("#im-sum")), await page.innerText("#im-sum"));
+    await page.click("#im-cancel");
+    check("import: all 7 holdings are still there", (await saved(page)).holdings.length === 7, "got " + (await saved(page)).holdings.length);
     const old = await holding(page, "NVDA");
-    check("import: an old CSV leaves role and targets blank", old.role === "" && old.tgtLo === "" && old.tgtHi === "", JSON.stringify(old));
-
-    await importCSV(page, out);
-    const back = await holding(page, "NVDA");
-    check("round trip: NVDA comes back as core, 5, 15", back.role === "core" && back.tgtLo === "5" && back.tgtHi === "15", JSON.stringify(back));
-    check("round trip: the export of the import is the same file", (await exportText(page)) === out, "the second export differs");
-
-    const toast = await importCSV(page, "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\nAAPL,10,100,2025-01-02,taxable,,Growth,,\nMSFT,10,100,2025-01-02,taxable,,banana,2,\nTSLA,10,100,2025-01-02,taxable,,moonshot,,\n");
-    check("import: \"Growth\" is read as growth", (await holding(page, "AAPL")).role === "growth", JSON.stringify(await holding(page, "AAPL")));
-    check("import: an unknown role is left blank, its target kept", (await holding(page, "MSFT")).role === "" && (await holding(page, "MSFT")).tgtLo === "2", JSON.stringify(await holding(page, "MSFT")));
-    check("import: the toast counts the 2 roles left blank", /2 roles?/.test(toast) && /blank/i.test(toast), toast);
-    check("csv: no page errors", page.errs.length === 0, page.errs.join("; "));
+    check("import: an old CSV keeps role and targets", old.role === "core" && +old.tgtLo === 5 && +old.tgtHi === 15, JSON.stringify(old));
+    check("csv: no page errors before the round trip", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
+
+    const other = await open(browser, base, out);
+    const back = await holding(other, "NVDA");
+    check("round trip: NVDA comes back as core, 5, 15", back.role === "core" && back.tgtLo === "5" && back.tgtHi === "15", JSON.stringify(back));
+    check("round trip: the export of the import is the same file", (await exportText(other)) === out, "the second export differs");
+    await other.context().close();
+
+    const third = await open(browser, base);
+    const toast = await importCSV(third, "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\nAAPL,10,100,2025-01-02,taxable,,Growth,,\nMSFT,10,100,2025-01-02,taxable,,banana,2,\nTSLA,10,100,2025-01-02,taxable,,moonshot,,\n");
+    check("import: \"Growth\" is read as growth", (await holding(third, "AAPL")).role === "growth", JSON.stringify(await holding(third, "AAPL")));
+    check("import: an unknown role is left blank, its target kept", (await holding(third, "MSFT")).role === "" && (await holding(third, "MSFT")).tgtLo === "2", JSON.stringify(await holding(third, "MSFT")));
+    check("import: the toast counts the 2 roles left blank", /2 roles?/.test(toast) && /blank/i.test(toast), toast);
+    check("csv: no page errors", third.errs.length === 0, third.errs.join("; "));
+    await third.context().close();
   });
 
   // 5. Add holding starts a row with blank role and targets, and the strategy survives a reload.

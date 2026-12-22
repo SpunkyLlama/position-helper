@@ -167,6 +167,14 @@ node tests/lookthrough.test.cjs
 
 Loads a small made-up `etf-holdings.json` with round numbers (NVDA 8% direct + 4% via SPY + 1% via QTUM = 13%) and checks that every tab counts funds in the per-stock limit the same way: the Balance panel, Test changes, Decide (room, trim, both what-ifs), the Portfolio what-if and the Screen notes. It also checks that sectors, volatility and effective N do not move, and that nothing changes when no file is loaded.
 
+## Importing holdings
+
+```
+node tests/import.test.cjs
+```
+
+An import updates holdings and never wipes what the file doesn't have. The suite checks what is matched, changed, added, kept and skipped, lots and accounts it can't tell apart, a broker-style file, and that nothing is saved before Apply and Undo restores it exactly. The broker files are made up from common header names, not copied from a real broker.
+
 ## One stock in two accounts
 
 ```

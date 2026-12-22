@@ -64,6 +64,18 @@ In the Decide tab, **Thesis kill rules** lets you write up to three rules per ho
 
 The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the filings panel works on the demo.
 
+## Importing holdings (Portfolio tab)
+
+Import CSV updates your holdings from a file. It reads this app's own export and a broker's positions file, and shows every change before anything is saved.
+
+- **What it changes:** only what the file has a value for. A blank cell, a missing column or a cost of 0 keeps what you have. Kill rules, targets, fund splits, limits and cash are never touched. To clear a role or target, use the Portfolio tab.
+- **Not in the file:** those holdings stay unless you tick Remove.
+- **Matching:** by ticker and account type, then by acquired date for several lots. When the file doesn't say which holding a row belongs to, it asks you and changes nothing until you pick.
+- **Broker files:** it finds the header row under any title lines and shows which column it read as what, so you can correct it. It was built from common header names, not from real broker files, so check the preview the first time. If the file only has a total cost, it divides by shares.
+- **Left out, with the reason:** cash and money market funds, totals, options and short positions.
+- **Undo import** puts your holdings back until you reload or import again.
+- An empty portfolio imports this app's own CSV straight away.
+
 ## Compare plans (Decide tab)
 
 Hold, trim, add and exit for one holding, side by side, using the same calculations as Test changes. Each mark compares one figure with Hold. There is no total score and no recommended plan.
