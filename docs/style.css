@@ -177,6 +177,16 @@ select[data-f="role"] { min-width: 132px; }
 .lens td:last-child { white-space: normal; }
 .lens .table-scroll + .small-note { margin-top: 10px; }
 
+/* Import preview (step 6) */
+#import-box:empty { display: none; } #import-box { margin: 14px 0; padding: 14px; border: 1px solid var(--accent); border-radius: 6px; }
+#import-box h3 { margin: 0 0 4px; overflow-wrap: anywhere; } #import-box details { margin-top: 10px; } #import-box summary { cursor: pointer; font-weight: 600; }
+.im-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; margin-top: 8px; }
+.im-unclear { margin-top: 12px; padding-left: 10px; border-left: 3px solid var(--warn); } .im-unclear .field { margin-top: 8px; max-width: 420px; }
+#im-table { margin-top: 12px; } #im-table td:first-child { width: 28px; } #im-table td .sub { display: block; color: var(--muted); font-size: 12px; }
+#im-table input[type="checkbox"] { width: auto; } #im-table .im-head th { white-space: normal; background: var(--wash); text-transform: none; letter-spacing: 0; color: var(--ink); }
+#im-table .check { margin: 0; } @media (max-width: 560px) { #im-table th, #im-table td { padding: 6px 4px; } #im-table thead th { white-space: normal; } } #im-skipped ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.im-done { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+
 /* Compare plans (step 5) */
 .pl-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; } .pl-bar .field { flex: 0 1 260px; }
 #pl-table { min-width: 720px; table-layout: fixed; } #pl-table thead th:first-child { width: 24%; }

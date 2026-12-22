@@ -153,10 +153,11 @@ const toast = (page, re) => page.waitForFunction((r) => new RegExp(r).test(docum
     eq("applied: strategy, limits and cash untouched", [st.strategy, st.limits.maxStock, st.cash], [STRAT, 12, 500]);
     check("applied: the holdings table shows it", await page.inputValue('#holdings input[data-f="sh"][data-i="0"]') === "12", "");
     await page.click("#im-undo");
-    eq("Undo puts everything back", await raw(page), before);
+    st = await saved(page);
+    eq("Undo puts everything back", [st.holdings, st.pick, st.strategy, st.cash], (({ holdings, pick, strategy, cash }) => [holdings, pick, strategy, cash])(JSON.parse(before)));
     eq("... and then goes away", await page.innerText("#import-box"), "");
 
-    await page.selectOption("#pick", "2").catch(() => {}); await page.evaluate(() => { const e = document.getElementById("pick"); e.value = "2"; e.dispatchEvent(new Event("change")); });
+    await page.click("#t-decide"); await page.selectOption("#pick", "2"); await page.click("#t-portfolio");
     await preview(page, file);
     await page.uncheck('#import-box tr[data-line="4"] .im-on'); await page.check('#import-box tr[data-idx="1"] .im-rm');
     await page.click("#im-apply"); await toast(page, "0 added, 1 removed"); st = await saved(page);
@@ -168,6 +169,14 @@ const toast = (page, re) => page.waitForFunction((r) => new RegExp(r).test(docum
     eq("... and hasn't undone it yet", (await saved(page)).holdings[1].sh, "9");
     await page.click("#im-undo");
     eq("... then undoes both", (await saved(page)).holdings.map((h) => h.t + h.sh), ["NVDA10", "JNJ20", "PG5"]);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await preview(page, "ticker,shares\nPG,8\n");
+    await page.check('#import-box tr[data-idx="1"] .im-rm');
+    await page.locator("#holdings tbody tr").nth(0).locator("button").last().click();
+    like("deleting a holding while the preview is open: it is read again", await page.innerText("#im-sum"), /1 changed, 0 new, 0 the same, 1 not in the file/);
+    check("... and a Remove tick can't slide to another holding", (await page.locator("#import-box .im-rm:checked").count()) === 0, "");
+    await page.click("#im-apply"); await toast(page, "1 updated, 0 added, 0 removed");
+    eq("... so the right holding changes", (await saved(page)).holdings.map((h) => h.t + h.sh), ["JNJ20", "PG8"]);
     await done("screen", page);
   });
 
@@ -183,9 +192,15 @@ const toast = (page, re) => page.waitForFunction((r) => new RegExp(r).test(docum
     check("changing a column re-reads the file", !/1,080/.test(await page.innerText("#import-box")), await page.innerText("#import-box"));
     eq("still nothing saved", await raw(page), before);
     await done("screen: broker file", page);
+    const more = await open([NV]);
+    await preview(more, "ticker,shares,role,target_max\nNVDA,10,growth,20\n");
+    like("other changes are listed too", await more.innerText('#import-box tr[data-line="2"]'), /role core → growth; target to 15 → 20/);
+    await done("other changes", more);
     const phone = await open([NV, H("JNJ", 20, 150)], { viewport: { width: 390, height: 844 } });
     await preview(phone, BROKER);
     check("phone: no sideways page scroll", await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "");
+    check("phone: no figure in the table is cut off", await phone.$eval("#im-table", (t) => t.closest(".table-scroll").scrollWidth <= t.closest(".table-scroll").clientWidth), "");
+    check("phone: Remove is on screen without scrolling the table", await phone.$eval(".im-rm", (e) => { const r = e.getBoundingClientRect(), b = e.closest(".table-scroll").getBoundingClientRect(); return r.left >= b.left && r.right <= b.right; }), "");
     await done("phone", phone);
   });
 

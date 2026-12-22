@@ -40,8 +40,8 @@ only this file), and CI runs them on every PR.
 | — | Latest close beside a typed price | G1 | | | Done: #39 |
 | **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, #44 |
 | 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | Done: #48, #49; owner may still edit the rules |
-| 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | Built |
-| 6 | Merging CSV import: update holdings without wiping roles, targets and splits | G4 | medium | 2b | To do |
+| 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | Done: #50 |
+| 6 | CSV import that updates holdings without wiping roles, targets and kill rules; broker files; then a backup file | G4 | medium | 2b | Import built; backup file next |
 | 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | To do |
 | 9 | Browser API key route for price data | G4 | high | 8 | Later: needed for long-term use by others |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
@@ -85,6 +85,13 @@ only this file), and CI runs them on every PR.
 - [x] Red tests: `tests/plans.test.cjs`. Hold, trim, add and exit for one holding, each through `applyChanges()` and `evaluate()`.
 - [x] Columns side by side on the Decide tab, with no blended score. The rows come from `tcRows()`, which Test changes also uses.
 
+### 6: Import and backup
+
+- [x] Red tests: `tests/import.test.cjs`. An import never wipes what the file doesn't have.
+- [x] `planImport()` and a preview: changed, new, not in the file, unclear, skipped. Apply, then Undo.
+- [ ] Try it on a real broker file. The recognised header names (`IM_COLS` in `docs/app.js`) are guesses until then.
+- [ ] Save and Restore backup: one file with holdings, kill rules, targets, splits, limits, cash, margin and journal.
+
 ### Open questions and loose ends
 
 - [ ] Shares bought on Feb 29 turn long-term on Mar 2 the next year; a tax adviser might say Mar 1. Confirm, then
@@ -94,7 +101,8 @@ only this file), and CI runs them on every PR.
 - [ ] PR #41's title and description say it adds `MANAGER.md` (work in flight, how changes reach `main`, CI, branch
       closeout, dispatch). Only `PLANNER.md` landed. Add `MANAGER.md`, or drop the idea? The owner decides.
 - [ ] Options delta: back it out of the premium, or have the user type it. Decide when step 10 starts.
-- [ ] ETF sector splits are not in the holdings CSV, and neither are sector targets. Add both in step 6?
+- [x] ETF sector splits and sector targets are not in the holdings CSV. Owner decided (2026-12-22): keep the CSV a
+      clean table and put them in a separate backup file (step 6).
 - [ ] Look at the latest-close note and the ETF splits panel on screen, in light and dark mode. The tests check
       only the DOM and text.
 - [ ] Delete the merged local branches `claude/etf-sector-split` and `claude/override-close-note` when the owner

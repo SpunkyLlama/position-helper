@@ -2144,28 +2144,248 @@
       a.href = url; a.download = "holdings.csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (e) { copyText(csv, "Copied holdings CSV."); }
   }
-  function parseCSV(text) {
-    var lines = text.replace(/\r/g, "").split("\n").filter(function (l) { return l.trim(); });
-    if (!lines.length) return [];
-    var split = function (l) { var out = [], cur = "", inq = false; for (var i = 0; i < l.length; i++) { var ch = l[i]; if (ch === '"') { if (inq && l[i + 1] === '"') { cur += '"'; i++; } else inq = !inq; } else if (ch === "," && !inq) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out; };
-    var head = split(lines[0]).map(function (x) { return x.trim().toLowerCase(); }), rows = [];
-    for (var i = 1; i < lines.length; i++) { var c = split(lines[i]), o = {}; head.forEach(function (k, j) { o[k] = (c[j] || "").trim(); }); rows.push(o); }
-    return rows;
+  /* Import. planImport() decides everything and changes nothing; the preview shows it; applyImport() saves it.
+     Columns: [field, label, header names it goes by]. A header matches when its letters and digits are the same, so
+     "Average Cost Basis ($)" is "average cost basis". The first name of each is this app's own. */
+  var IM_COLS = [["t", "Ticker", ["ticker", "symbol", "ticker symbol", "security symbol"]],
+    ["sh", "Shares", ["shares", "quantity", "qty", "share quantity", "qty quantity", "units"]],
+    ["cost", "Average cost", ["cost", "average cost", "avg cost", "average cost basis", "average price", "avg price", "average price paid", "average cost per share", "cost per share", "cost share", "cost basis per share", "cost basis share", "unit cost", "price paid"]],
+    ["total", "Total cost", ["total cost", "cost basis", "cost basis total", "total cost basis"]],
+    ["acq", "Acquired", ["acquired", "date acquired", "acquired date", "open date", "purchase date"]],
+    ["acct", "Account", ["account", "account type", "account name", "registration"]],
+    ["ovr", "Typed price", ["price override"]], ["role", "Role", ["role"]], ["lo", "Target from", ["target min"]], ["hi", "Target to", ["target max"]]];
+  var IM_FIELD = { sh: "sh", cost: "cost", acq: "acq", ovr: "ovr", role: "role", lo: "tgtLo", hi: "tgtHi" };   // file field -> holding field
+  function imName(x) { return String(x).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+  function splitCSV(l) {
+    var out = [], cur = "", inq = false;
+    for (var i = 0; i < l.length; i++) { var ch = l[i]; if (ch === '"') { if (inq && l[i + 1] === '"') { cur += '"'; i++; } else inq = !inq; } else if (ch === "," && !inq) { out.push(cur.trim()); cur = ""; } else cur += ch; }
+    out.push(cur.trim()); return out;
   }
+  /* The header row is the first with a ticker column and at least one other column we know: { head, own, map, rows }. */
+  function parseCSV(text) {
+    var lines = String(text).replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
+    for (var i = 0; i < lines.length; i++) {
+      var head = splitCSV(lines[i]), names = head.map(imName), map = {};
+      IM_COLS.forEach(function (c) { for (var k = 0; k < c[2].length && map[c[0]] == null; k++) { var at = names.indexOf(c[2][k]); if (at >= 0) map[c[0]] = at; } });
+      if (map.t == null || Object.keys(map).length < 2) continue;
+      if (map.cost != null) delete map.total;
+      return { head: head, map: map, own: names.indexOf("ticker") >= 0 && names.indexOf("shares") >= 0,
+        rows: lines.slice(i + 1).map(function (l, k) { return { line: i + k + 2, c: splitCSV(l) }; }).filter(function (r) { return r.c.some(Boolean); }) };
+    }
+    return null;
+  }
+  /* "$1,234.50" -> "1234.5"; "(5)" -> "-5"; null when there is no number. Kept as text, as typed values are. */
+  function imNum(v) {
+    var x = String(v || "").replace(/[$,\s%]/g, "").replace(/^\((.*)\)$/, "-$1");
+    return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(x) ? String(+x) : null;
+  }
+  /* 2025-01-31, 1/31/2025 or 1/31/25 -> 2025-01-31; null when it isn't a real date. */
+  function imDate(v) {
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v), u = m ? null : /^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/.exec(v);
+    if (u) m = [0, u[3].length === 2 ? "20" + u[3] : u[3], u[1], u[2]];
+    if (!m) return null;
+    var iso = m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2), d = new Date(iso + "T00:00:00Z");
+    return isFinite(d) && d.toISOString().slice(0, 10) === iso ? iso : null;
+  }
+  function imAcct(v) { var x = imName(v); return !x ? null : /\b(ira|roth|401k|401 k|403b|sep|rollover)\b/.test(x) ? "ira" : /\b(taxable|individual|joint|brokerage|margin|cash|tod)\b/.test(x) ? "taxable" : null; }
+  /* Class shares: BRK.B, BRK/B or BRKB is BRK-B when that is the name you hold or your price data uses. */
+  function imTicker(t, holdings) {
+    var known = {}; if (DATA) Object.keys(DATA.tickers).forEach(function (k) { known[k] = 1; });
+    holdings.forEach(function (h) { known[(h.t || "").toUpperCase()] = 1; });
+    if (known[t]) return t;
+    var bare = function (x) { return x.replace(/[.\/-]/g, ""); }, hit = Object.keys(known).filter(function (k) { return k.indexOf("-") > 0 && bare(k) === bare(t); });
+    return hit.length === 1 ? hit[0] : t;
+  }
+  function planImport(holdings, text, o) {
+    o = o || {};
+    var f = parseCSV(text), out = { error: null, own: false, head: [], map: {}, update: [], same: [], add: [], missing: [], unclear: [], skipped: [], notes: [] };
+    if (!f) { out.error = "No ticker column found. The file needs a header row with a ticker or symbol column, and shares."; return out; }
+    var map = out.map = o.map || f.map, picks = o.picks || {}, by = {}, order = [], badRole = 0, badDate = 0, badAcct = 0, cash = false;
+    out.own = f.own; out.head = f.head;
+    var get = function (r, k) { return map[k] == null ? "" : r.c[map[k]] || ""; };
+    var skip = function (r, why) { out.skipped.push({ line: r.line, text: (get(r, "t") || r.c.filter(Boolean)[0] || "").slice(0, 60), why: why }); };
+    f.rows.forEach(function (r) {
+      var t = get(r, "t").toUpperCase(), sh = imNum(get(r, "sh")), v = {};
+      if (/\*\*$|^CASH\b|MONEY MARKET/.test(t)) { cash = true; skip(r, "cash or a money market fund"); return; }
+      if (!/^[A-Z0-9^][A-Z0-9.\-\/=^]{0,14}$/.test(t)) { skip(r, "not a ticker"); return; }
+      if (sh != null && +sh < 0) { skip(r, "a short position"); return; }
+      t = imTicker(t, holdings); if (sh != null) v.sh = sh;
+      var c = imNum(get(r, "cost")), total = map.cost == null ? imNum(get(r, "total")) : null;
+      if (total != null && +sh > 0) c = String(+(+total / +sh).toFixed(6));
+      if (+c > 0) v.cost = c;
+      var d = get(r, "acq"), role = get(r, "role"), a = get(r, "acct"), ac = imAcct(a);
+      if (/\d/.test(d)) { if (imDate(d)) v.acq = imDate(d); else badDate++; }
+      if (role) { if (roleOf(role)) v.role = roleOf(role); else badRole++; }
+      if (a && !ac) badAcct++;
+      if (+imNum(get(r, "ovr")) > 0) v.ovr = imNum(get(r, "ovr"));
+      ["lo", "hi"].forEach(function (k) { var n = imNum(get(r, k)); if (n != null) v[k] = n; });
+      if (!by[t]) { by[t] = []; order.push(t); }
+      by[t].push({ line: r.line, t: t, acct: ac, v: v, r: r });
+    });
+    var near = function (a, b, tol) { return a !== "" && a != null && Math.abs(+a - +b) <= tol; };
+    var sameV = function (k, a, b) { return k === "acq" || k === "role" ? (a || "") === b : k === "sh" ? near(+a || 0, b, 1e-6) : k === "cost" ? near(a, b, 0.005) : near(a, b, 1e-9); };
+    var update = function (x, i) {
+      var h = holdings[i], ch = {};
+      Object.keys(x.v).forEach(function (k) { var hf = IM_FIELD[k], old = h[hf] == null ? "" : h[hf]; if (!sameV(k, old, x.v[k])) ch[hf] = [old, x.v[k]]; });
+      if (!Object.keys(x.v).length) skip(x.r, "no share count");
+      else if (Object.keys(ch).length) out.update.push({ line: x.line, idx: i, t: x.t, changes: ch }); else out.same.push({ line: x.line, idx: i, t: x.t });
+    };
+    var add = function (x) {
+      if (x.v.sh == null) { skip(x.r, "no share count"); return; }
+      var g = function (k) { return x.v[k] == null ? "" : x.v[k]; };
+      out.add.push({ line: x.line, t: x.t, h: { t: x.t, sh: g("sh"), cost: g("cost"), acq: g("acq"), acct: x.acct || "taxable", ovr: g("ovr"), role: g("role"), tgtLo: g("lo"), tgtHi: g("hi") } });
+    };
+    // One ticker's file rows F against your rows A of the same kind of account. False when they can't be told apart.
+    var pair = function (F, A, act) {
+      F = F.slice(); A = A.slice();
+      var take = function (test) {
+        F = F.filter(function (x) { var hits = A.filter(function (i) { return test(x, holdings[i]); }); if (!hits.length) return true; act.push([x, hits[0]]); A.splice(A.indexOf(hits[0]), 1); return false; });
+      };
+      if (F.length !== 1 || A.length !== 1) {
+        take(function (x, h) { return (h.acq || "") === (x.v.acq || "") && sameV("sh", h.sh, x.v.sh || 0) && (x.v.cost ? sameV("cost", h.cost, x.v.cost) : !(+h.cost > 0)); });   // the same lot, unchanged
+        var F0 = F.slice(), A0 = A.slice();
+        take(function (x, h) { return x.v.acq && h.acq === x.v.acq && F0.filter(function (y) { return y.v.acq === x.v.acq; }).length === 1 && A0.filter(function (i) { return holdings[i].acq === x.v.acq; }).length === 1; });
+        if (F.length && A.length) return false;
+      }
+      if (F.length && A.length) { act.push([F[0], A[0]]); return true; }
+      F.forEach(function (x) { act.push([x, null]); }); A.forEach(function (i) { act.push([null, i]); });
+      return true;
+    };
+    var kind = function (i) { return holdings[i].acct === "ira" ? "ira" : "taxable"; }, seen = {};
+    var all = function (t) { var ix = []; holdings.forEach(function (h, i) { if ((h.t || "").toUpperCase() === t) ix.push(i); }); return ix; };
+    order.forEach(function (t) {
+      var F = by[t], A = all(t), act = [], ok = true; seen[t] = 1;
+      var kinds = {}; A.forEach(function (i) { kinds[kind(i)] = 1; });
+      // With no account in the file, your own holdings say which kind it is, unless you have both.
+      var guess = Object.keys(kinds).length === 1 ? Object.keys(kinds)[0] : A.length ? null : "taxable";
+      F.forEach(function (x) { x.k = x.acct || guess; if (!x.k) ok = false; });
+      if (ok) ["taxable", "ira"].forEach(function (k) { if (ok) ok = pair(F.filter(function (x) { return x.k === k; }), A.filter(function (i) { return kind(i) === k; }), act); });
+      if (ok) act.forEach(function (a) { if (!a[0]) out.missing.push(a[1]); else if (a[1] == null) add(a[0]); else update(a[0], a[1]); });
+      else {
+        out.unclear.push({ t: t, idx: A, files: F.map(function (x) { return { line: x.line, sh: x.v.sh == null ? "" : x.v.sh, cost: x.v.cost || "" }; }) });
+        var used = {};
+        F.forEach(function (x) { var p = picks[x.line]; if (p === "new") add(x); else if (p != null && p !== "" && A.indexOf(+p) >= 0 && !used[p]) { used[p] = 1; update(x, +p); } });
+      }
+    });
+    holdings.forEach(function (h, i) { var t = (h.t || "").toUpperCase(); if (!seen[t]) out.missing.push(i); });
+    out.missing.sort(function (a, b) { return a - b; }); out.skipped.sort(function (a, b) { return a.line - b.line; });
+    if (map.cost == null && map.total != null) out.notes.push("The file has a total cost, not an average, so each was divided by its shares.");
+    if (cash) out.notes.push("Cash is not imported. Update it on this tab if it changed.");
+    if (badAcct) out.notes.push(badAcct + (badAcct === 1 ? " row has an account name" : " rows have an account name") + " that doesn't say taxable or IRA, so it wasn't used for matching. New holdings from such rows are added as taxable.");
+    if (badDate) out.notes.push(badDate + (badDate === 1 ? " date" : " dates") + " could not be read, so " + (badDate === 1 ? "it was" : "they were") + " left out. Use YYYY-MM-DD or M/D/YYYY.");
+    if (badRole) out.notes.push(badRole + (badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (badRole === 1 ? "it was" : "they were") + " left out.");
+    out.badRole = badRole;
+    return out;
+  }
+  /* The new list, as [old position or null, holding]. off = file lines unticked; remove = old positions to take out. */
+  function mergeImport(holdings, plan, off, remove) {
+    off = off || {}; remove = remove || {};
+    var set = {}; plan.update.forEach(function (u) { if (!off[u.line]) set[u.idx] = u.changes; });
+    var out = [];
+    holdings.forEach(function (h, i) {
+      if (remove[i] && !set[i]) return;
+      var n = Object.assign({}, h); Object.keys(set[i] || {}).forEach(function (k) { n[k] = set[i][k][1]; });
+      out.push([i, n]);
+    });
+    plan.add.forEach(function (a) { if (!off[a.line]) out.push([null, Object.assign({}, a.h)]); });
+    return out;
+  }
+  var im = null, imUndo = null;   // the open preview, and what Undo restores
   function importCSV(file) {
     var fr = new FileReader();
     fr.onload = function () {
-      var rows = parseCSV(String(fr.result)).filter(function (r) { return r.ticker; });
-      if (!rows.length) { toast("No rows found. Check the header: ticker, shares, cost, acquired, account, price_override, and optionally role, target_min, target_max."); return; }
-      var badRoles = 0;
-      state.holdings = rows.map(function (r) {
-        var role = roleOf(r.role); if (!role && (r.role || "").trim()) badRoles++;
-        return { t: r.ticker.toUpperCase(), sh: r.shares || "", cost: r.cost || "", acq: r.acquired || "", acct: (r.account || "taxable").toLowerCase() === "ira" ? "ira" : "taxable", ovr: r.price_override || "", role: role || "", tgtLo: r.target_min || "", tgtHi: r.target_max || "" };
-      });
-      saveState(); renderAll();
-      toast("Imported " + rows.length + " holdings." + (badRoles ? " " + badRoles + (badRoles === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (badRoles === 1 ? "it was" : "they were") + " left blank." : ""));
+      var text = String(fr.result), p = planImport(state.holdings, text);
+      if (p.error) { toast(p.error); return; }
+      im = { name: file.name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = null;
+      if (!state.holdings.length && p.own && !p.skipped.length && p.add.length) {
+        state.holdings = mergeImport([], p).map(function (x) { return x[1]; }); im = null; renderImport(); saveState(); renderAll();
+        toast("Imported " + p.add.length + " holdings." + (p.badRole ? " " + p.badRole + (p.badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (p.badRole === 1 ? "it was" : "they were") + " left blank." : ""));
+        return;
+      }
+      renderImport();
     };
     fr.readAsText(file);
+  }
+  function applyImport() {
+    var old = state.holdings, before = { holdings: JSON.stringify(old), pick: state.pick }, picked = old[+state.pick], p = im.plan, name = im.name;
+    var list = mergeImport(old, p, im.off, im.rm), kept = list.filter(function (x) { return x[0] != null; }).length;
+    // Kept holdings stay the same objects, so picks elsewhere on the page still point at them.
+    state.holdings = list.map(function (x) { return x[0] == null ? x[1] : Object.assign(old[x[0]], x[1]); });
+    var at = picked ? state.holdings.indexOf(picked) : -1; state.pick = String(Math.max(0, at));
+    var n = p.update.filter(function (u) { return !im.off[u.line]; }).length;
+    im = null; imUndo = { before: before, after: JSON.stringify(state.holdings), name: name, armed: false };
+    saveState(); renderAll(); renderImport();
+    toast("Imported " + name + ": " + n + " updated, " + (list.length - kept) + " added, " + (old.length - kept) + " removed.");
+  }
+  function undoImport() {
+    if (JSON.stringify(state.holdings) !== imUndo.after && !imUndo.armed) { imUndo.armed = true; renderImport(); return; }
+    state.holdings = JSON.parse(imUndo.before.holdings); state.pick = imUndo.before.pick; imUndo = null;
+    saveState(); renderAll(); renderImport(); toast("Import undone.");
+  }
+  function renderImport() {
+    var el = $("import-box");
+    if (!im) {
+      el.innerHTML = !imUndo ? "" : '<div class="im-done"><p class="small-note">' + esc(imUndo.armed ? "You've edited your holdings since this import. Undo drops those edits too." : "Imported " + imUndo.name + ".") + '</p><button class="btn ghost small" id="im-undo" type="button">' + (imUndo.armed ? "Undo anyway" : "Undo import") + "</button></div>";
+      return;
+    }
+    // Ticks and picks are by position, so they are dropped if the holdings were edited since the last draw.
+    var H = state.holdings, sig = JSON.stringify(H); if (im.sig !== sig) { im.sig = sig; im.picks = {}; im.rm = {}; }
+    var p = im.plan = planImport(H, im.text, { map: im.map, picks: im.picks }), usdc = function (v) { return +v > 0 ? usd2(+v) : "unknown"; };
+    var rowsOfT = function (t) { return H.map(function (h, i) { return i; }).filter(function (i) { return (H[i].t || "").toUpperCase() === t; }); };
+    var who = function (i) { var ix = rowsOfT((H[i].t || "").toUpperCase()); return esc(H[i].t || "(blank)") + (ix.length > 1 || H[i].acct === "ira" ? '<span class="sub">' + esc(rowPlace(H, i, ix)) + "</span>" : ""); };
+    var val = function (k, v) { return k === "sh" ? shTxt(+v || 0) : k === "cost" ? usdc(v) : v === "" ? "none" : String(v); };
+    var arrow = function (k, c, now) { return c[k] ? "<strong>" + esc(val(k, c[k][0])) + " \u2192 " + esc(val(k, c[k][1])) + "</strong>" : esc(val(k, now)); };
+    var LABEL = { acq: "acquired", ovr: "typed price", role: "role", tgtLo: "target from", tgtHi: "target to" };
+    var tick = function (line) { return '<input type="checkbox" class="im-on"' + (im.off[line] ? "" : " checked") + ' aria-label="Import line ' + line + '">'; };
+    var body = function (title, rows) { return rows.length ? '<tr class="im-head"><th colspan="4" scope="colgroup">' + title + "</th></tr>" + rows.join("") : ""; };
+    var upd = p.update.map(function (u) {
+      var h = H[u.idx], more = Object.keys(LABEL).filter(function (k) { return u.changes[k]; }).map(function (k) { return LABEL[k] + " " + val(k, u.changes[k][0]) + " \u2192 " + val(k, u.changes[k][1]); });
+      return '<tr data-line="' + u.line + '"><td>' + tick(u.line) + "</td><td>" + who(u.idx) + (more.length ? '<span class="sub">' + esc(more.join("; ")) + "</span>" : "") + '</td><td class="num">' + arrow("sh", u.changes, h.sh) + '</td><td class="num">' + arrow("cost", u.changes, h.cost) + "</td></tr>";
+    });
+    var add = p.add.map(function (a) {
+      return '<tr data-line="' + a.line + '"><td>' + tick(a.line) + "</td><td>" + esc(a.t) + '<span class="sub">' + (a.h.acct === "ira" ? "IRA" : "taxable account") + esc(DATA && !DATA.tickers[a.t] ? "; not in your price data yet" : "") + '</span></td><td class="num">' + esc(shTxt(+a.h.sh)) + '</td><td class="num">' + esc(usdc(a.h.cost)) + "</td></tr>";
+    });
+    // Holdings of an unclear ticker that nothing was matched to can be removed too, or they would be counted twice.
+    var hit = {}; p.update.concat(p.same).forEach(function (u) { hit[u.idx] = 1; });
+    var loose = []; p.unclear.forEach(function (u) { if (u.files.some(function (x) { return im.picks[x.line]; })) u.idx.forEach(function (i) { if (!hit[i]) loose.push(i); }); });
+    var gone = p.missing.concat(loose);
+    Object.keys(im.rm).forEach(function (i) { if (gone.indexOf(+i) < 0) delete im.rm[i]; });
+    var miss = gone.map(function (i) { return '<tr data-idx="' + i + '"><td></td><td>' + who(i) + '<label class="check"><input type="checkbox" class="im-rm"' + (im.rm[i] ? " checked" : "") + '> Remove</label></td><td class="num">' + esc(val("sh", H[i].sh)) + '</td><td class="num">' + esc(val("cost", H[i].cost)) + "</td></tr>"; });
+    var unclear = p.unclear.map(function (u) {
+      return '<div class="im-unclear"><p><strong>' + esc(u.t) + "</strong>: the file has " + u.files.length + (u.files.length === 1 ? " row" : " rows") + " and you have " + u.idx.length + ", and nothing in the file says which goes with which. Nothing changes unless you pick.</p>" + u.files.map(function (x) {
+        var mine = im.picks[x.line] || "", taken = u.files.filter(function (y) { return y.line !== x.line; }).map(function (y) { return im.picks[y.line]; });
+        return '<div class="field"><label for="im-pick-' + x.line + '">Line ' + x.line + ": " + esc((x.sh === "" ? "no share count" : shTxt(+x.sh) + " shares") + (x.cost ? " at " + usd2(+x.cost) : "")) + '</label><select class="im-pick" id="im-pick-' + x.line + '" data-line="' + x.line + '"><option value="">Leave it out</option>' +
+          u.idx.filter(function (i) { return taken.indexOf(String(i)) < 0; }).map(function (i) { return '<option value="' + i + '"' + (mine === String(i) ? " selected" : "") + ">Update: " + esc(tcRowName(i, u.idx, false)) + "</option>"; }).join("") + '<option value="new"' + (mine === "new" ? " selected" : "") + ">Add as a new holding</option></select></div>";
+      }).join("") + "</div>";
+    }).join("");
+    var cols = IM_COLS.filter(function (c) { return ["ovr", "role", "lo", "hi"].indexOf(c[0]) < 0 || im.map[c[0]] != null; }).map(function (c) {
+      return '<div class="field"><label for="im-c-' + c[0] + '">' + c[1] + '</label><select id="im-c-' + c[0] + '" data-f="' + c[0] + '"><option value="">not in the file</option>' + p.head.map(function (h, k) { return h ? '<option value="' + k + '"' + (im.map[c[0]] === k ? " selected" : "") + ">" + esc(h) + "</option>" : ""; }).join("") + "</select></div>";
+    }).join("");
+    var openMap = $("im-map") ? $("im-map").open : !p.own, openSk = $("im-skipped") ? $("im-skipped").open : true;
+    var n = p.update.concat(p.add).filter(function (x) { return !im.off[x.line]; }).length + Object.keys(im.rm).length;
+    el.innerHTML = '<h3>Import preview: ' + esc(im.name) + '</h3><p id="im-sum" class="small-note">' + p.update.length + " changed, " + p.add.length + " new, " + p.same.length + " the same, " + p.missing.length + " not in the file" + (p.unclear.length ? ", " + p.unclear.length + " unclear" : "") + (p.skipped.length ? ", " + p.skipped.length + " skipped" : "") + ". Nothing is saved until you press Apply.</p>" +
+      '<details id="im-map"' + (openMap ? " open" : "") + '><summary>Which column is which</summary><div class="im-cols">' + cols + "</div></details>" + unclear +
+      (upd.length + add.length + miss.length ? '<div class="table-scroll"><table id="im-table"><thead><tr><th><span class="visually-hidden">Import</span></th><th>Holding</th><th class="num">Shares</th><th class="num">Average cost</th></tr></thead><tbody>' + body("Changed", upd) + body("New", add) + body("Not in the file: kept unless you tick Remove", miss) + "</tbody></table></div>" : "") +
+      (p.notes.length ? '<ul class="flags" id="im-notes">' + p.notes.map(function (x) { return '<li class="info">' + esc(x) + "</li>"; }).join("") + "</ul>" : "") +
+      (p.skipped.length ? '<details id="im-skipped"' + (openSk ? " open" : "") + "><summary>Skipped rows (" + p.skipped.length + ')</summary><ul class="small-note">' + p.skipped.map(function (x) { return "<li>Line " + x.line + ": " + esc(x.text) + " \u2013 " + esc(x.why) + "</li>"; }).join("") + "</ul></details>" : "") +
+      '<div class="row-actions"><button class="btn small" id="im-apply" type="button"' + (n ? "" : " disabled") + ">" + (n ? "Apply " + n + (n === 1 ? " change" : " changes") : "Nothing to apply") + '</button><button class="btn ghost small" id="im-cancel" type="button">Cancel</button></div>';
+  }
+  function bindImport() {
+    var el = $("import-box");
+    el.addEventListener("change", function (e) {
+      if (!im) return;
+      var x = e.target, tr = x.closest("tr"), f = x.getAttribute("data-f"), id = x.id, box = x.type === "checkbox" ? (tr.hasAttribute("data-line") ? 'tr[data-line="' + tr.getAttribute("data-line") + '"] input' : 'tr[data-idx="' + tr.getAttribute("data-idx") + '"] input') : null;
+      if (x.classList.contains("im-on")) { if (x.checked) delete im.off[tr.getAttribute("data-line")]; else im.off[tr.getAttribute("data-line")] = true; }
+      else if (x.classList.contains("im-rm")) { if (x.checked) im.rm[tr.getAttribute("data-idx")] = true; else delete im.rm[tr.getAttribute("data-idx")]; }
+      else if (x.classList.contains("im-pick")) im.picks[x.getAttribute("data-line")] = x.value;
+      else if (f) { im.map = Object.assign({}, im.map); if (x.value === "") delete im.map[f]; else im.map[f] = +x.value; im.picks = {}; im.off = {}; im.rm = {}; }
+      renderImport();
+      var again = box ? el.querySelector(box) : id ? $(id) : null; if (again) again.focus();   // the preview is redrawn, so keep the keyboard's place
+    });
+    el.addEventListener("click", function (e) {
+      var id = e.target.id;
+      if (id === "im-apply") applyImport(); else if (id === "im-cancel") { im = null; renderImport(); } else if (id === "im-undo") undoImport();
+    });
   }
   function loadExample() {
     var have = DATA ? Object.keys(DATA.tickers) : [], pick = function (t) { return have.indexOf(t) >= 0; }, ex = [["AAPL", 40, 150], ["MSFT", 25, 300], ["NVDA", 30, 90], ["JPM", 40, 140], ["XOM", 60, 95], ["AGG", 80, 98]].filter(function (r) { return pick(r[0]); });
@@ -2179,6 +2399,7 @@
   function renderAll(skipHoldings) {
     renderBalance(); renderLenses(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
+    if (im) renderImport();
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
   }
@@ -2224,6 +2445,7 @@
     $("data-reset").addEventListener("click", function () { Promise.all([clearBundle(), clearFilings(), clearEtf()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings(), loadEtf()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
     $("export-csv").addEventListener("click", exportCSV);
     $("import-file").addEventListener("change", function (e) { if (e.target.files[0]) importCSV(e.target.files[0]); e.target.value = ""; });
+    bindImport();
     $("copy-csv").addEventListener("click", function () {
       var list = loadJournal(); if (!list.length) { toast("Nothing to copy yet."); return; }
       copyText("date,ticker,action,price,because,confidence\n" + list.map(function (r) { return [r.d, r.t, q(r.a), r.p, q(r.w), r.c].join(","); }).join("\n"), "Copied as CSV.");
@@ -2239,7 +2461,7 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
-  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens };
+  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens, planImport: planImport, mergeImport: mergeImport };
   loadState();
   bindLimits();
   bindStrategy(); bindSplits();
