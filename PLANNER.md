@@ -4,7 +4,8 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-20: `main` at `0ed843d`. All 19 browser suites pass (618 checks), and CI runs them on every PR.
+As of 2026-12-22: `main` at `713616b` (#41). All 19 browser suites pass (618 checks, counted 2026-12-20; #41 added
+only this file), and CI runs them on every PR.
 
 ## How the work runs
 
@@ -78,11 +79,21 @@ As of 2026-12-20: `main` at `0ed843d`. All 19 browser suites pass (618 checks), 
 
 - [ ] Shares bought on Feb 29 turn long-term on Mar 2 the next year; a tax adviser might say Mar 1. Confirm, then
       add a test.
-- [ ] The `watchlist-update` branch has 2 unmerged commits (LULU, MDT and ENPH sectors, and Medtronic's name). Open
-      a PR, or drop it.
+- [x] The `watchlist-update` branch's 2 commits (LULU, MDT and ENPH sectors, and Medtronic's name) are already on
+      `main` as `e66672f` and `c72467a`: its `watchlist.csv` matches `main`'s exactly (checked 2026-12-22). Drop it.
+- [ ] PR #41's title and description say it adds `MANAGER.md` (work in flight, how changes reach `main`, CI, branch
+      closeout, dispatch). Only `PLANNER.md` landed. Add `MANAGER.md`, or drop the idea? The owner decides.
 - [ ] Options delta: back it out of the premium, or have the user type it. Decide when step 10 starts.
 - [ ] ETF sector splits are not in the holdings CSV, and neither are sector targets. Add both in step 6?
 - [ ] Look at the latest-close note and the ETF splits panel on screen, in light and dark mode. The tests check
       only the DOM and text.
 - [ ] Delete the merged local branches `claude/etf-sector-split` and `claude/override-close-note` when the owner
       says so.
+- [ ] Delete these remote branches on GitHub (owner; cloud sessions get 403). Each is merged, or its content is
+      already on `main` (checked 2026-12-22):
+      `SpunkyLlama-patch-1`, `-2`, `-3`, `-4` (a web-editor copy of `b9e7cd9`), `watchlist-update`,
+      `claude/project-thread-4ioqhs`, `claude/project-thread-7oponi`, `claude/short-vol-wording`,
+      `claude/strategy-2a-tests`, `claude/strategy-2b`, `claude/strategy-3a`, `claude/strategy-3b` (one extra merge
+      commit only), `claude/strategy-4a`, `claude/strategy-4b`, `claude/best-ok-worst`, `claude/date-cost-fixes`,
+      `claude/etf-sector-split`, `claude/glossary-tips`, `claude/override-close-note`, `claude/planner`.
+      Turning on "Automatically delete head branches" in the repo settings stops this list from growing.
