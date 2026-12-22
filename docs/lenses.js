@@ -24,6 +24,8 @@
        priceFcf       max         market value is at most max times free cash flow
        belowHigh      min         the price is at least min % under its 1-year high
        turnover                   always unknown: the app does not record past trades
+     The eight from fcf to priceFcf read company filings, so they leave funds such as SPY out. The panel says how much
+     of what you hold was checked.
 
    "From the plan" means the number was in your design doc. "Draft" means Claude picked it, so check those first.
    After an edit, run: node tests/lenses.test.cjs */

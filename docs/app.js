@@ -363,6 +363,13 @@
   function mval(q, def) { var v = q && q.m ? q.m[def.k] : null; return v == null ? null : (def.unit === "%" ? v * 100 : v); }
   function fmtM(v, def) { return v == null ? "n/a" : (def.unit === "%" ? v.toFixed(1) + "%" : def.unit === "x" ? v.toFixed(2) + "x" : v.toFixed(0) + " days"); }
   function money(n) { if (n == null) return "n/a"; var a = Math.abs(n), s = n < 0 ? "-" : ""; return a >= 1e9 ? s + "$" + (a / 1e9).toFixed(1) + "B" : a >= 1e6 ? s + "$" + (a / 1e6).toFixed(0) + "M" : s + "$" + a.toFixed(0); }
+  /* A fund, by any of: it is in etf-holdings.json, it has a typed sector split, its name has the whole word ETF (the
+     test fetch_etf_holdings.py uses, so Netflix is not one), or its sector is one no company is in (GLD's name has no ETF). */
+  var FUND_SECTORS = ["Bonds", "Broad Index", "Commodities"];
+  function isFund(t, splits) {
+    var own = function (o) { return !!o && Object.prototype.hasOwnProperty.call(o, t); }, c = DATA && own(DATA.tickers) ? DATA.tickers[t] : null;
+    return own(ETF && ETF.funds) || own(splits) || !!c && (/\bETF\b/i.test(c.name || "") || FUND_SECTORS.indexOf(c.sector) >= 0);
+  }
   function companyFor(t) { return FIL && FIL.companies ? FIL.companies[t] || null : null; }
   /* A rule is tripped when its test has held for the last n quarters in a row. */
   function evalRules(rules, company) {
@@ -617,7 +624,7 @@
       co.flags.forEach(function (f) { flags.push({ lvl: f.lvl === "info" ? "info" : "warn", k: "filing", t: r.t, msg: r.t + ": " + f.msg }); });
     });
     stocks.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
-    return { rows: rows, stocks: stocks, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift, sectorTgt: sectorTgt, clusters: clusters, effN: effN, base: base, margin: margin, through: through };
+    return { rows: rows, stocks: stocks, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift, sectorTgt: sectorTgt, clusters: clusters, effN: effN, base: base, margin: margin, through: through, splits: splits || {} };
   }
   /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
   function stressRho(r, stress) { return r + (stress || 0) * (1 - r); }
@@ -1143,7 +1150,7 @@
     add("liq", "Largest position vs. a normal day's trading", m0.liq ? m0.liq.t + " " + pctSmall(m0.liq.v) : "n/a", m1.liq ? m1.liq.t + " " + pctSmall(m1.liq.v) : "n/a", m0.liq && m1.liq ? tcMark(m0.liq.v, m1.liq.v, true) : "shown", "short");
     add("limits", "Limits you're over (on a tie, by how far over)", list(m0.lim), list(m1.lim), m0.lim.length !== m1.lim.length ? tcMark(m0.lim.length, m1.lim.length, true) : tcMark(m0.over, m1.over, true), "both");
     add("filings", "Filing warnings among holdings", String(m0.fil), String(m1.fil), tcMark(m0.fil, m1.fil, true), "long");
-    lensesOn().forEach(function (l) { var b = checkLens(l, e0), af = checkLens(l, e1); add("lens:" + l.id, l.name + " rules", lensCount(b), lensCount(af), lensMark(b, af), "both"); });
+    lensesOn().forEach(function (l) { var b = checkLens(l, e0), af = checkLens(l, e1), f = b.co && (b.funds.length || af.funds.length), t = function (x) { return lensCount(x) + (f ? ", " + pct(x.checked) + " checked" : ""); }; add("lens:" + l.id, l.name + " rules", t(b), t(af), lensMark(b, af), "both"); });
     add("cash", "Cash", usd(m0.cash), usd(m1.cash), "shown", "both");
     if (e0.margin.loan > 0 || e1.margin.loan > 0) {
       var lv = function (e) { return e.margin.leverage != null ? e.margin.leverage.toFixed(2) + "×" : "n/a"; };
@@ -1217,7 +1224,8 @@
   /* ============ investor lenses (step 7) ============
      The rules are in lenses.js, which the owner edits. Here is how each kind of rule is checked. needs: the numbers it
      must have. label: its wording. all: a check of the whole portfolio, returning { ok, txt }. each: a check of one
-     holding, returning { ok, txt } or null when there is no data for it. Contract: tests/lenses.test.cjs. */
+     holding, returning { ok, txt } or null when there is no data for it. co: it reads company filings, so funds are left
+     out (the owner's decision) and the share checked is shown. Contract: tests/lenses.test.cjs. */
   function lensVals(co, f) { return co ? co.quarters.map(f) : []; }
   function lensSum4(co, k) { var v = lensVals(co, function (q) { return q[k]; }).slice(-4); return v.length === 4 && v.every(function (x) { return x != null; }) ? v[0] + v[1] + v[2] + v[3] : null; }
   function lensLast(co) { return co && co.quarters.length ? co.quarters[co.quarters.length - 1] : null; }
@@ -1248,21 +1256,21 @@
         var y = known.length ? Math.max.apply(null, known.map(function (h) { return h.days; })) / 365.25 : 0, ok = y >= r.min;
         return ok || known.length === hp.length ? { ok: ok, txt: y.toFixed(1) + " years" } : null;
       } },
-    fcf: { needs: [], label: function () { return "Free cash flow after stock pay is positive (12 months)"; },
+    fcf: { co: true, needs: [], label: function () { return "Free cash flow after stock pay is positive (12 months)"; },
       each: function (r, s, co) { var f = lensSum4(co, "fcfAfterSbc"); return f == null ? null : { ok: f > 0, txt: money(f) }; } },
-    fcfSteady: { needs: ["min", "of"], label: function (r) { return "Free cash flow after stock pay was positive in " + r.min + " of the last " + r.of + " quarters"; },
+    fcfSteady: { co: true, needs: ["min", "of"], label: function (r) { return "Free cash flow after stock pay was positive in " + r.min + " of the last " + r.of + " quarters"; },
       each: function (r, s, co) {
         var v = lensVals(co, function (q) { return q.fcfAfterSbc; }).slice(-r.of);
         if (v.length < r.of || v.some(function (x) { return x == null; })) return null;
         var n = v.filter(function (x) { return x > 0; }).length; return { ok: n >= r.min, txt: n + " of " + r.of };
       } },
-    grossMargin: { needs: ["max"], label: function (r) { return "Gross margin never fell more than " + r.max + " points below its average (up to 3 years)"; }, each: lensMargin("gm") },
-    opMargin: { needs: ["max"], label: function (r) { return "Operating margin never fell more than " + r.max + " points below its average (up to 3 years)"; }, each: lensMargin("opMargin") },
-    shares: { needs: ["max"], label: function (r) { return "Share count up no more than " + r.max + "% in a year"; },
+    grossMargin: { co: true, needs: ["max"], label: function (r) { return "Gross margin never fell more than " + r.max + " points below its average (up to 3 years)"; }, each: lensMargin("gm") },
+    opMargin: { co: true, needs: ["max"], label: function (r) { return "Operating margin never fell more than " + r.max + " points below its average (up to 3 years)"; }, each: lensMargin("opMargin") },
+    shares: { co: true, needs: ["max"], label: function (r) { return "Share count up no more than " + r.max + "% in a year"; },
       each: function (r, s, co) { var q = lensLast(co), v = q && q.m ? q.m.dilutionYoY : null; return v == null ? null : { ok: v <= r.max / 100 + 1e-9, txt: sgn(v) }; } },
-    interestCover: { needs: ["min"], label: function (r) { return "Operating income covers interest " + r.min + " times or more"; },
+    interestCover: { co: true, needs: ["min"], label: function (r) { return "Operating income covers interest " + r.min + " times or more"; },
       each: function (r, s, co) { var q = lensLast(co), v = q && q.m ? q.m.interestCover : null; return v == null ? null : { ok: v >= r.min, txt: v.toFixed(1) + "×" }; } },
-    debtYears: { needs: ["max"], label: function (r) { return "Debt less cash is " + r.max + " years of free cash flow or less"; },
+    debtYears: { co: true, needs: ["max"], label: function (r) { return "Debt less cash is " + r.max + " years of free cash flow or less"; },
       each: function (r, s, co) {
         var q = lensLast(co), f = lensSum4(co, "fcfAfterSbc");
         if (!q || q.debt == null || q.cash == null) return null;
@@ -1270,7 +1278,7 @@
         if (net <= 0) return { ok: true, txt: "more cash than debt" };
         return f == null ? null : f <= 0 ? { ok: false, txt: "no free cash flow to repay it" } : { ok: net / f <= r.max, txt: (net / f).toFixed(1) + " years" };
       } },
-    priceFcf: { needs: ["max"], label: function (r) { return "Price is " + r.max + " times free cash flow or less"; },
+    priceFcf: { co: true, needs: ["max"], label: function (r) { return "Price is " + r.max + " times free cash flow or less"; },
       each: function (r, s, co) {
         var q = lensLast(co), f = lensSum4(co, "fcfAfterSbc"), P = s.rows[0].price;
         if (f == null || !(q.dilutedShares > 0) || !(P > 0)) return null;
@@ -1280,6 +1288,7 @@
     belowHigh: { needs: ["min"], label: function (r) { return "Price is " + r.min + "% or more below its 1-year high"; },
       each: function (r, s) { var d = DATA && DATA.tickers[s.t]; return !d || d.ddHigh == null ? null : { ok: -d.ddHigh >= r.min / 100 - 1e-9, txt: pct(-d.ddHigh) }; } }
   };
+  function lensShare(x, e) { return e.invested > 0 ? x.reduce(function (a, s) { return a + s.value; }, 0) / e.invested : 0; }
   function lensRule(r, e, held) {
     var C = Object.prototype.hasOwnProperty.call(LENS_CHECKS, r.check) ? LENS_CHECKS[r.check] : null, out = { check: r.check, label: String(r.check), why: r.why || "", status: "unknown", detail: "" };
     if (!C) { out.detail = "The app has no check with this name. See the list at the top of lenses.js."; return out; }
@@ -1288,16 +1297,25 @@
     out.label = C.label(r);
     if (!held.length) { out.detail = "No holdings yet."; return out; }
     if (C.all) { var a = C.all(r, e, held); out.status = a.ok == null ? "unknown" : a.ok ? "pass" : "miss"; out.detail = a.txt; return out; }
-    var miss = [], none = [];
+    var miss = [], none = [], n = held.length;
+    if (C.co) {
+      held = held.filter(function (s) { return !isFund(s.t, e.splits); });
+      if (!held.length) { out.detail = "Only funds held."; return out; }
+      n = held.length;
+    }
     held.forEach(function (s) { var v = C.each(r, s, companyFor(s.t)); if (!v) none.push(s.t); else if (!v.ok) miss.push(s.t + " " + v.txt); });
     out.status = miss.length ? "miss" : none.length ? "unknown" : "pass";
-    out.detail = miss.join(", ") + (none.length ? (miss.length ? ". " : "") + "No data for " + none.join(", ") : "") || (held.length === 1 ? "your 1 holding" : "all " + held.length + " holdings");
+    out.detail = miss.join(", ") + (none.length ? (miss.length ? ". " : "") + "No data for " + none.join(", ") : "") ||
+      (C.co ? (n === 1 ? "1 company" : "all " + n + " companies") + ", " + pct(lensShare(held, e)) + " of what you hold" : n === 1 ? "your 1 holding" : "all " + n + " holdings");
     return out;
   }
   function checkLens(lens, e) {
     var held = e.stocks.filter(function (s) { return s.t && s.value > 0; });
     var out = { id: lens.id, name: lens.name, pass: 0, miss: 0, unknown: 0, rules: (lens.rules || []).filter(function (r) { return r.on !== false; }).map(function (r) { return lensRule(r, e, held); }) };
     out.rules.forEach(function (r) { out[r.status]++; });
+    out.funds = held.filter(function (s) { return isFund(s.t, e.splits); }).map(function (s) { return s.t; });
+    out.checked = lensShare(held.filter(function (s) { return !isFund(s.t, e.splits) && companyFor(s.t); }), e);
+    out.co = out.rules.some(function (r) { return Object.prototype.hasOwnProperty.call(LENS_CHECKS, r.check) && LENS_CHECKS[r.check].co; });
     return out;
   }
   function lensesOn() { return (Array.isArray(window.LENSES) ? window.LENSES : []).filter(function (l) { return l && l.on !== false; }); }
@@ -1305,6 +1323,8 @@
   /* Toward or away from a style. When a rule goes in or out of unknown there is nothing fair to compare. */
   function lensMark(b, a) {
     if (b.unknown !== a.unknown) return "unknown";
+    // More passes with less checked may only mean the failing stock became a fund, so that is not called better.
+    if (a.pass > b.pass && a.co && (a.funds.length || b.funds.length) && a.checked < b.checked - 1e-9) return "shown";
     if (a.pass !== b.pass) return a.pass > b.pass ? "better" : "worse";
     return a.rules.every(function (r, i) { return r.status === b.rules[i].status; }) ? "same" : "shown";
   }
@@ -1317,7 +1337,7 @@
     el.innerHTML = h + '<p class="small-note" style="margin:6px 0 12px">How your portfolio compares with known investing styles, rule by rule. The rules are simplified versions of each style, with numbers you can edit in docs/lenses.js. They are not advice, and not what these investors hold or would do. Lenses never change your limits or targets.' + (FIL && !FIL.sample ? "" : " Rules about companies need your own out/filings.json, from scripts/fetch_filings.py.") + "</p>" +
       ls.map(function (l) {
         var x = checkLens(l, d);
-        return '<details class="lens" data-lens="' + esc(l.id) + '"' + (lensOpen[l.id] ? " open" : "") + "><summary><strong>" + esc(l.name) + "</strong> <span class=\"lens-n\">" + lensCount(x) + '</span></summary><p class="small-note">' + esc(l.about) + '</p><div class="table-scroll"><table><thead><tr><th>Rule</th><th>Result</th><th>Your portfolio</th></tr></thead><tbody>' +
+        return '<details class="lens" data-lens="' + esc(l.id) + '"' + (lensOpen[l.id] ? " open" : "") + "><summary><strong>" + esc(l.name) + "</strong> <span class=\"lens-n\">" + lensCount(x) + '</span></summary><p class="small-note">' + esc(l.about) + (x.co ? " Company rules checked " + pct(x.checked) + " of what you hold." + (x.funds.length ? " Left out as funds: " + esc(x.funds.join(", ")) + "." : "") : "") + '</p><div class="table-scroll"><table><thead><tr><th>Rule</th><th>Result</th><th>Your portfolio</th></tr></thead><tbody>' +
           x.rules.map(function (r) { return '<tr><th scope="row">' + esc(r.label) + '<span class="sub">' + esc(r.why) + '</span></th><td class="mark ' + (r.status === "pass" ? "pos" : r.status === "miss" ? "neg" : "amb") + '">' + r.status + "</td><td>" + esc(r.detail) + "</td></tr>"; }).join("") +
           '</tbody></table></div><p class="small-note"><strong>What the app can\'t see:</strong> ' + esc(l.cannotSee) + "</p></details>";
       }).join("");
