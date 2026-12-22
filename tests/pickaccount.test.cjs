@@ -10,7 +10,9 @@
        evaluate({ iraCash }) leaves out of the margin-call math (cushion, drop to a call) and nothing else.
      Panel. .tc-acct (Account) is on a change row only while its ticker is held in several rows. .tc-from lists such a
        stock once per row. The pick follows the holding: deleting another row doesn't move it, deleting the holding
-       clears it. The position table is for the whole stock, at its blended average cost. One .tc-tax per account sold. */
+       clears it. The position table is for the whole stock, at its blended average cost. One .tc-tax per account sold.
+     Tax. Selling taxable shares of a stock also held in an IRA adds one .tc-tax-ira line (and one line in Decide's
+       sell advice) with the IRA's shares and gain, unless the IRA shares are being sold too and so have their own line. */
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path");
 
@@ -151,12 +153,16 @@ const pos = (page, k) => page.$$eval('.tc-pos tr[data-k="' + k + '"] td', (x) =>
     check("position: 60 at $125.00 to 30 at $150.00", (await pos(page, "shares")).slice(0, 2).join("|") === "60 at $125.00|30 at $150.00", (await pos(page, "shares")).join("|"));
     let tax = await page.locator(".tc-tax").allInnerTexts();
     check("tax: one line, the taxable account's $3,000 gain", tax.length === 1 && /^Tax, taxable account: .*gain of \$3,000/.test(tax[0]), tax.join("|"));
+    const also = () => page.locator(".tc-tax-ira").allInnerTexts();
+    check("tax: the IRA shares are named too", (await also()).join("|") === "You also hold 30 shares in your IRA, up $1,500. They are not part of this sale, and selling them there would not be taxed.", (await also()).join("|"));
     await set(page, { acct: /^IRA/, amt: 10 });
+    check("tax: selling from the IRA adds no such line", (await also()).length === 0, (await also()).join("|"));
     tax = await page.locator(".tc-tax").allInnerTexts();
     check("tax: the IRA sale is not taxed", tax.length === 1 && /^Tax, IRA: .*not taxed/.test(tax[0]), tax.join("|"));
     await page.click("#tc-add"); await set(page, { t: "AAPL", side: "sell", amt: 5, acct: /^Taxable/ }, 1);
     tax = await page.locator(".tc-tax").allInnerTexts();
     check("two sales: one position table, one tax line per account", (await page.locator(".tc-pos").count()) === 1 && tax.length === 2 && /gain of \$500/.test(tax.join()) && /not taxed/.test(tax.join()), tax.join("|"));
+    check("two sales: the IRA has its own line, so it is not said twice", (await also()).length === 0, (await also()).join("|"));
     check("adding a change keeps the first pick", /^IRA/.test(await row(page).locator(".tc-acct option:checked").textContent()), "");
 
     await page.locator(".tc-del").nth(1).click();
@@ -194,8 +200,27 @@ const pos = (page, k) => page.$$eval('.tc-pos tr[data-k="' + k + '"] td', (x) =>
     page = await open(browser, base, [H("AAPL", 30), H("JNJ", 440)]);
     await set(page, { t: "AAPL", side: "sell", amt: 10 });
     tax = await page.locator(".tc-tax").allInnerTexts();
+    check("one row: no IRA line", (await page.locator(".tc-tax-ira").count()) === 0, "");
     check("one row: the tax line is as before", tax.length === 1 && /^Tax: This sale realises a gain of \$1,000/.test(tax[0]), tax.join());
     await page.context().close();
+  });
+
+  await section("decide", async () => {
+    const trim = async (holdings, pick) => {
+      const page = await open(browser, base, holdings);
+      await page.click("#t-decide"); await page.selectOption("#pick", String(pick || 0));
+      for (const x of ["A balance limit is breached", "Yes, intact"]) await page.locator("#walk .opt", { hasText: x }).first().click();
+      const v = await page.innerText("#walk .verdict"); await page.context().close(); return v;
+    };
+    const A = (n, cost) => H("AAPL", n, "ira", cost);
+    let v = await trim(TWO);
+    check("decide, taxable row: names the IRA shares", /You also hold 30 shares in your IRA, up \$1,500\. They are not part of this sale, and selling them there would not be taxed\./.test(v), v);
+    v = await trim(TWO, 1);
+    check("decide, IRA row: no such line", !/You also hold/.test(v), v);
+    v = await trim([H("AAPL", 30), A(10, 250), A(5, 260), H("JNJ", 440)]);
+    check("two IRA rows are added up, and a loss reads as down", /You also hold 15 shares in your IRA, down \$800\./.test(v), v);
+    v = await trim([H("AAPL", 30), Object.assign(A(1), { cost: "" }), H("JNJ", 440)]);
+    check("one share, no cost: no gain claimed", /You also hold 1 share in your IRA\. It is not part of this sale, and selling it there would not be taxed\./.test(v), v);
   });
 
   await browser.close(); server.close();
