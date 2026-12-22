@@ -150,3 +150,11 @@ The design doc's ANT example: the drift fixture plus 40 ANT bought at $100, now 
 The tax note is checked with acquired dates set relative to today, so the test does not age: a sell held 100 days names the $500 gain, short-term, and the long-term date; 400 days is long-term; a sell below cost names the loss and the wash-sale rule; an IRA is not taxed; no date asks for one; a buy shows no note. The plain labels are pinned word for word, along with the technical names kept in the Terms list, the row names' wrapping and normal case, and no σ in any table heading (CSS capitals turn σ into Σ, the sum sign). At 390px, no cell of the three Test changes tables may run past the screen. Whether a word or number is split mid-way is not checked: look at a screenshot.
 
 The "edge cases" section came from probing the app with odd inputs. `holdPeriod(acq, today)` (exposed on `window.PositionHelper`) is checked with a fixed today: the anniversary is still short-term and the next day long-term, 365 days across a leap day is short of a year, a date after today is marked future, and a missing or bad date gives null. Also: a future date or a blank cost in the tax note, the Decide tab's holding period on the anniversary and its gain shown as n/a with no cost, the paste hint for "$1,000", and a horizon of 0 resetting the box.
+
+## ETF holdings from N-PORT (step 3d, part 1)
+
+```
+python tests/fetch_etf_holdings.test.py
+```
+
+Standard library, no network. It reads two real SEC files, trimmed: `nport-sample-spy.xml` (SPY's NPORT-P for 2026-09-30, cut from 504 holdings to 11, signer's name removed) and `nport-sample.hdr.sgml` (the header of one NPORT-P from a trust that files for many funds). It checks that `scripts/fetch_etf_holdings.py` parses the filing, matches holdings to watchlist tickers through `etf_isins.csv` (ISIN, because N-PORT has no tickers; CUSIP is blank for Linde and Medtronic, LEI is missing for Chevron, and names confuse Honeywell International with Honeywell Aerospace), sums Alphabet's two share classes under GOOGL, groups the rest as other, reads the fund's series ID from a filing header, and writes the bundle offline. The app's use of the bundle (overlap, per-stock limit on the combined weight) is part 2.
