@@ -68,8 +68,9 @@ only this file), and CI runs them on every PR.
 - [x] One stock in two accounts counts as one stock (2026-12-22): the limit, correlation, clusters, effective N and
       every panel use its total. Owner decided that a Target % means the whole stock. Contract and tests:
       `tests/twoaccounts.test.cjs`.
-- [ ] Owner decides: a sale in Test changes only sees a stock's first row, so with 30 shares taxable and 30 in an IRA,
-      selling 50 is cut to 30. Which account sells first is a tax choice.
+- [x] Test changes lets you pick the account when a stock is held in several rows (owner decided, 2026-12-22). Nothing is
+      chosen for you, and IRA sale money never repays the margin loan. Contract and tests: `tests/pickaccount.test.cjs`.
+- [ ] Money moving between accounts is not checked: a taxable buy paid for by an IRA sale is really a withdrawal.
 - [ ] `etf_isins.csv` has no row for ENPH or ANT, so funds holding them count them as other.
 
 ### 7: Investor lenses

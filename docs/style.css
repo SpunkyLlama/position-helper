@@ -150,6 +150,7 @@ select[data-f="role"] { min-width: 132px; }
 
 /* Test changes (step 4b) */
 .tc-row { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, .8fr) minmax(80px, .8fr) minmax(90px, .8fr) minmax(90px, .9fr) minmax(150px, 1.4fr) minmax(110px, 1fr) auto; gap: 8px; align-items: end; margin-top: 8px; }
+.tc-acct-slot { grid-column: 1 / -1; max-width: 420px; } .tc-acct-slot:empty { display: none; }
 @media (max-width: 760px) { .tc-row { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--line); } }
 .field-gap { font-size: 12px; }
 #tc-table th[scope="row"], .tc-pos-table th[scope="row"], .tc-scen th[scope="row"] { text-align: left; font-weight: 500; }

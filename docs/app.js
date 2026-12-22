@@ -126,39 +126,76 @@
       Object.keys(x.etfSplits).forEach(function (t) { var v = x.etfSplits[t]; if (v && typeof v === "object" && !Array.isArray(v)) out.etfSplits[t] = v; });
     return out;
   }
+  /* Positions of a ticker's rows in a holdings list. Rows with no shares count only when there is nothing else. */
+  function rowsOf(holdings, t) {
+    var all = [];
+    (holdings || []).forEach(function (h, i) { if (t && (h.t || "").toUpperCase() === t) all.push(i); });
+    var live = all.filter(function (i) { return +holdings[i].sh > 0; });
+    return live.length ? live : all.slice(0, 1);
+  }
+  /* What to call one of a stock's rows: "taxable account", "IRA", or "taxable lot from 2026-06-01" when two rows are
+     in the same kind of account. */
+  function rowPlace(holdings, i, ix) {
+    var ira = function (k) { return holdings[k].acct === "ira"; }, kind = ira(i) ? "IRA" : "taxable";
+    var twin = ix.some(function (k) { return k !== i && ira(k) === ira(i); });
+    return twin ? kind + " lot" + (holdings[i].acq ? " from " + holdings[i].acq : " with no date") : ira(i) ? "IRA" : "taxable account";
+  }
   /* Step 4a: apply a list of changes to a copy of the portfolio. Pure: the inputs are never changed. Prices follow
      evaluate(): a typed price, then the bundle's last close, then cost. See tests/changes.test.cjs for the contract. */
   function applyChanges(holdings, cash, margin, changes) {
     var H = (holdings || []).map(function (h) { return Object.assign({}, h); }), C = Math.max(0, +cash || 0);
     var M = Object.assign({ loan: "", maint: 30, rate: "" }, margin || {}), loan = Math.max(0, parseFloat(M.loan) || 0), notes = [], trades = [];
+    // S[i] is the working copy of holdings[i], and stays put when a sold-out row leaves H. iraC is IRA sale money in C.
+    var S = H.slice(), iraC = 0, src = holdings || [];
     var find = function (t) { for (var i = 0; i < H.length; i++) if ((H[i].t || "").toUpperCase() === t) return H[i]; return null; };
+    // The row a change acts on: { h, i, ix }. h is null when it isn't held (or is sold out); ask when a pick is needed.
+    var pick = function (t, row) {
+      var ix = rowsOf(src, t);
+      if (ix.length > 1) return ix.indexOf(row) < 0 ? { ask: true, ix: ix } : { h: H.indexOf(S[row]) >= 0 ? S[row] : null, i: row, ix: ix };
+      var h = ix.length && H.indexOf(S[ix[0]]) >= 0 ? S[ix[0]] : find(t);
+      return { h: h, i: S.indexOf(h), ix: ix };
+    };
+    var askNote = function (t, ix) {
+      var kinds = {}; ix.forEach(function (i) { kinds[src[i].acct === "ira" ? "ira" : "taxable"] = 1; });
+      note("warn", t + " is in " + ix.length + (Object.keys(kinds).length === ix.length ? " accounts" : " rows") + ". Pick which one to use.");
+    };
     var mkt = function (h, t) { var d = DATA && DATA.tickers[t]; return h ? (+h.ovr > 0 ? +h.ovr : d ? d.close : +h.cost || 0) : d ? d.close : 0; };
     var drop = function () { H = H.filter(function (h) { return +h.sh > 1e-9; }); };
     var note = function (lvl, msg) { notes.push({ lvl: lvl, msg: msg }); };
-    var receive = function (amt) { var r = Math.min(loan, amt); loan -= r; C += amt - r; };
+    // Money can't leave an IRA to repay a margin loan, so IRA proceeds stay in cash.
+    var receive = function (amt, ira) { var r = ira ? 0 : Math.min(loan, amt); loan -= r; C += amt - r; if (ira) iraC += amt; };
     (changes || []).forEach(function (c) {
-      var t = (c.t || "").trim().toUpperCase(), h = find(t), P = +c.px > 0 ? +c.px : mkt(h, t);
+      var t = (c.t || "").trim().toUpperCase(), pk = pick(t, c.row), h = pk.h || null, P = +c.px > 0 ? +c.px : mkt(h || (pk.ix.length > 1 ? src[pk.i] : null), t);
       if (!t) return;
+      if (pk.ask) { askNote(t, pk.ix); return; }
       if (!(P > 0)) { note("bad", t + ": no price in your data, so this change was skipped. Type a price for it."); return; }
       var n = +c.shares > 0 ? +c.shares : +c.dollars > 0 ? +c.dollars / P : 0;
       if (!(n > 0)) { note("warn", t + ": no shares or dollars, so this change was skipped."); return; }
       if (c.side === "sell") {
-        if (!h) { note("warn", "You don't hold " + t + ", so the sale was skipped."); return; }
-        if (n > +h.sh + 1e-9) { note("warn", t + ": a sale of " + +n.toFixed(4) + " shares was cut to the " + +(+h.sh).toFixed(4) + " you hold."); n = +h.sh; }
-        h.sh = String(+h.sh - n); receive(n * P); trades.push({ t: t, side: "sell", n: n, px: P }); drop(); return;
+        var split = pk.ix.length > 1;
+        if (!h) { note("warn", split ? "No " + t + " is left in your " + rowPlace(src, pk.i, pk.ix) + ", so the sale was skipped." : "You don't hold " + t + ", so the sale was skipped."); return; }
+        if (n > +h.sh + 1e-9) {
+          var rest = split ? pk.ix.filter(function (i) { return i !== pk.i && H.indexOf(S[i]) >= 0; }) : [];
+          note("warn", t + ": a sale of " + +n.toFixed(4) + " shares was cut to the " + +(+h.sh).toFixed(4) + (split ? " in your " + rowPlace(src, pk.i, pk.ix) + "." : " you hold.") +
+            (rest.length ? " You hold " + +rest.reduce(function (a, i) { return a + +S[i].sh; }, 0).toFixed(4) + " more in " + (rest.length === 1 ? "your " + rowPlace(src, rest[0], pk.ix) : rest.length + " other rows") + "." : ""));
+          n = +h.sh;
+        }
+        h.sh = String(+h.sh - n); receive(n * P, h.acct === "ira"); trades.push({ t: t, side: "sell", n: n, px: P, row: pk.i }); drop(); return;
       }
-      var cost = n * P, f = c.funding || "new";
+      var cost = n * P, f = c.funding || "new", from = (c.from || "").trim().toUpperCase(), sk = f === "swap" ? pick(from, c.fromRow) : null;
+      if (sk && sk.ask) { askNote(from, sk.ix); return; }
       if (f === "cash") {
         if (cost > C + 1e-9) { note("warn", t + ": cash covers " + usd(C) + " of the " + usd(cost) + "; the other " + usd(cost - C) + " is treated as new money."); C = 0; }
         else C -= cost;
       } else if (f === "margin") loan += cost;
       else if (f === "prorata") {
-        var pool = C; H.forEach(function (x) { if (x !== h) pool += +x.sh * mkt(x, (x.t || "").toUpperCase()); });
+        var other = function (x) { return x !== h && (x.t || "").toUpperCase() !== t; };   // never another row of what is being bought
+        var pool = C; H.forEach(function (x) { if (other(x)) pool += +x.sh * mkt(x, (x.t || "").toUpperCase()); });
         var k = pool > 0 ? Math.min(1, cost / pool) : 0;
         if (cost > pool + 1e-9) note("warn", t + ": the rest of the portfolio is worth " + usd(pool) + ", less than the " + usd(cost) + "; the other " + usd(cost - pool) + " is treated as new money.");
-        H.forEach(function (x) { if (x !== h) x.sh = String(+x.sh * (1 - k)); }); C *= 1 - k; drop();
+        H.forEach(function (x) { if (other(x)) x.sh = String(+x.sh * (1 - k)); }); C *= 1 - k; iraC *= 1 - k; drop();
       } else if (f === "swap") {
-        var from = (c.from || "").trim().toUpperCase(), s = find(from);
+        var s = sk.h;
         if (!s || s === h) note("warn", t + ": " + (from ? "you don't hold " + from : "no holding named to sell") + ", so the " + usd(cost) + " is treated as new money.");
         else {
           var sp = mkt(s, from), need = cost / sp;
@@ -166,12 +203,13 @@
           s.sh = String(+s.sh - need); drop();
         }
       }
+      iraC = Math.min(iraC, C);
       trades.push({ t: t, side: "buy", n: n, px: P });
       if (h) { var sh0 = +h.sh; h.cost = String((sh0 * (+h.cost || 0) + cost) / (sh0 + n)); h.sh = String(sh0 + n); }
-      else H.push({ t: t, sh: String(n), cost: String(P), acq: new Date().toISOString().slice(0, 10), acct: "taxable", ovr: DATA && DATA.tickers[t] ? "" : (+c.px > 0 ? String(P) : "") });
+      else H.push(S[pk.ix.length > 1 ? pk.i : S.length] = { t: t, sh: String(n), cost: String(P), acq: new Date().toISOString().slice(0, 10), acct: pk.ix.length > 1 && src[pk.i].acct === "ira" ? "ira" : "taxable", ovr: DATA && DATA.tickers[t] ? "" : (+c.px > 0 ? String(P) : "") });
     });
     M.loan = loan > 0 ? String(loan) : (M.loan === "" ? "" : "0");
-    return { holdings: H, cash: C, margin: M, notes: notes, trades: trades };
+    return { holdings: H, cash: C, iraCash: iraC, margin: M, notes: notes, trades: trades };
   }
   function okMaint(v) { return v !== "" && v != null && isFinite(+v) && +v >= 0 && +v < 100; }
   function readMargin(x) {
@@ -493,7 +531,7 @@
     /* Margin-call math on taxable holdings only (an IRA cannot be margined). Cash in the account offsets the loan,
        as a broker's debit balance does. A call comes when account equity falls under maint x taxable holdings:
        mvT(1 - d)(1 - maint) = loan - cash, so d = 1 - debit / ((1 - maint) mvT). */
-    var cashN = +p.cash || 0, mvT = 0, secT = {}, bSum = 0;
+    var cashN = (+p.cash || 0) - (+p.iraCash || 0), mvT = 0, secT = {}, bSum = 0;
     rows.forEach(function (r) { if (r.acct !== "ira" && r.value > 0) { mvT += r.value; addSector(secT, r.sector, r.value, r.split); var b = r.hasData ? pwBeta(r.t) : null; bSum += r.value * (b == null ? 1 : b); } });
     var debit = loan - cashN, acctEquity = mvT + cashN - loan, cushion = acctEquity - maint * mvT;
     var dropToCall = loan > 0 && debit > 0 && mvT > 0 ? 1 - debit / ((1 - maint) * mvT) : null, beta = mvT > 0 ? bSum / mvT : null;
@@ -871,11 +909,36 @@
      and Best / OK / Worst / Stress. Nothing here is saved. Contract: tests/testchanges.test.cjs. */
   var tc = { rows: [], mo: 12, dr: 0, bad: [], sig: null };
   var Z10 = 1.2815515655446004; // 1 outcome in 10 lies beyond this many standard deviations
-  function tcBlank() { return { t: "", side: "buy", amt: "", unit: "shares", px: "", fund: "new", from: "" }; }
+  function tcBlank() { return { t: "", side: "buy", amt: "", unit: "shares", px: "", fund: "new", from: "", hold: null, fromHold: null }; }
   tc.rows.push(tcBlank());
   function tcMonths(mo) { return mo === 1 ? "1 month" : mo % 12 === 0 ? (mo === 12 ? "1 year" : mo / 12 + " years") : mo + " months"; }
   function tcHeld() { return state.holdings.map(function (h) { return (h.t || "").toUpperCase(); }).filter(Boolean); }
-  function tcRowHtml(r, i, held) {
+  /* What the lists on the change rows show; when it changes they are drawn again. */
+  function tcSig() { return JSON.stringify(state.holdings.map(function (h) { var t = (h.t || "").toUpperCase(); return rowsOf(state.holdings, t).length > 1 ? [t, h.sh, h.cost, h.acct, h.acq] : t; })); }
+  /* The picked row's position now, or -1. A pick is the holding itself, so removing another row can't move it. */
+  function tcPicked(hold, t) { var i = hold ? state.holdings.indexOf(hold) : -1; return rowsOf(state.holdings, t).length > 1 && rowsOf(state.holdings, t).indexOf(i) >= 0 ? i : -1; }
+  function tcRowName(i, ix, full) {
+    var h = state.holdings[i], twin = ix.some(function (k) { return k !== i && (state.holdings[k].acct === "ira") === (h.acct === "ira"); });
+    return (h.acct === "ira" ? "IRA" : "Taxable") + " · " + +(+h.sh).toFixed(4) + " shares" + (full ? " at " + usd2(+h.cost || 0) : "") + (twin ? " · " + (h.acq ? "acquired " + h.acq : "no date") : "");
+  }
+  /* The Account list, only for a stock held in more than one row. Nothing is chosen until the user does. */
+  function tcAcctHtml(r, i) {
+    var t = r.t.trim().toUpperCase(), ix = rowsOf(state.holdings, t), cur = tcPicked(r.hold, t);
+    if (ix.length < 2) return "";
+    return '<div class="field"><label for="tc-acct-' + i + '">Account</label><select id="tc-acct-' + i + '" class="tc-acct"><option value="">choose</option>' +
+      ix.map(function (k) { return '<option value="' + k + '"' + (k === cur ? " selected" : "") + ">" + esc(tcRowName(k, ix, true)) + "</option>"; }).join("") + "</select></div>";
+  }
+  /* Holding to sell: one entry per ticker, or per row ("AAPL#1") when it is held in several. */
+  function tcFromOpts() {
+    var out = [["", "choose"]], seen = Object.create(null);
+    tcHeld().forEach(function (t) {
+      if (seen[t]) return; seen[t] = 1;
+      var ix = rowsOf(state.holdings, t);
+      if (ix.length < 2) out.push([t, t]); else ix.forEach(function (k) { out.push([t + "#" + k, t + " · " + tcRowName(k, ix, false)]); });
+    });
+    return out;
+  }
+  function tcRowHtml(r, i, from) {
     var sel = function (cls, label, v, opts) {
       return '<div class="field"><label for="' + cls + "-" + i + '">' + label + '</label><select id="' + cls + "-" + i + '" class="' + cls + '"' + (cls === "tc-from" && r.fund !== "swap" ? " disabled" : "") + ">" +
         opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === v ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select></div>";
@@ -887,14 +950,14 @@
       sel("tc-side", "Action", r.side, [["buy", "Buy"], ["sell", "Sell"]]) + inp("tc-amt", "Amount", r.amt, "number") +
       sel("tc-unit", "In", r.unit, [["shares", "shares"], ["dollars", "dollars"]]) + inp("tc-px", "At price ($)", r.px, "number", "today") +
       sel("tc-fund", "Pay with (buys)", r.fund, [["new", "New money"], ["cash", "Cash in the portfolio"], ["prorata", "Sell the rest pro rata"], ["swap", "Sell one holding"], ["margin", "Borrow on margin"]]) +
-      sel("tc-from", "Holding to sell", r.from, [["", "choose"]].concat(held.map(function (t) { return [t, t]; }))) +
-      '<div class="field"><span class="field-gap" aria-hidden="true">&nbsp;</span><button class="btn ghost small tc-del" type="button" aria-label="Remove change ' + (i + 1) + '">Remove</button></div></div>';
+      sel("tc-from", "Holding to sell", tcPicked(r.fromHold, r.from) >= 0 ? r.from + "#" + tcPicked(r.fromHold, r.from) : r.from, from) +
+      '<div class="field"><span class="field-gap" aria-hidden="true">&nbsp;</span><button class="btn ghost small tc-del" type="button" aria-label="Remove change ' + (i + 1) + '">Remove</button></div><div class="tc-acct-slot">' + tcAcctHtml(r, i) + "</div></div>";
   }
   function renderChanges() {
     var el = $("tchanges"); if (!el) return;
-    var held = tcHeld(); tc.sig = held.join(",");
+    var from = tcFromOpts(); tc.sig = tcSig();
     el.innerHTML = '<h2>Test changes</h2><p class="small-note" style="margin:6px 0 12px">List buys and sells to see the whole portfolio before and after, measure by measure, with a mark on each row instead of one blended score. For each stock you change it also shows <span data-tip="scenarios">Best, OK, Worst and Stress</span> outcomes. Nothing here is saved or placed.</p>' +
-      '<div id="tc-rows">' + tc.rows.map(function (r, i) { return tcRowHtml(r, i, held); }).join("") + "</div>" +
+      '<div id="tc-rows">' + tc.rows.map(function (r, i) { return tcRowHtml(r, i, from); }).join("") + "</div>" +
       '<div class="row-actions tight" style="margin-top:8px"><button class="btn ghost small" id="tc-add" type="button">Add a change</button></div>' +
       '<details style="margin-top:10px"' + (tc.bad.length ? " open" : "") + '><summary class="small-note" style="cursor:pointer">Paste changes</summary><div class="field" style="margin-top:6px"><label for="tc-paste">One per line: ticker, buy or sell, shares (start the amount with $ for dollars)</label><textarea id="tc-paste" rows="3" placeholder="AAPL,buy,10&#10;NVDA,sell,$5000"></textarea></div><button class="btn ghost small" id="tc-paste-add" type="button" style="margin-top:6px">Add these</button><p id="tc-paste-msg" class="small-note" role="status">' + (tc.bad.length ? "Skipped, not ticker,side,amount: " + esc(tc.bad.join("; ")) + (tc.bad.some(function (l) { return /\$?\d{1,3},\d{3}/.test(l); }) ? ". Write amounts without commas, for example $1000: a comma starts a new field." : "") : "") + "</p></details>" +
       '<div class="fields" style="margin-top:10px"><div class="field"><label for="tc-mo">Horizon (months)</label><input id="tc-mo" type="number" min="1" max="120" step="1" value="' + tc.mo + '"><div class="row-actions tight">' +
@@ -903,10 +966,13 @@
       '<div id="tc-out" aria-live="polite"></div>';
     tcUpdate();
   }
-  function tcRefresh() { if (!$("tchanges")) return; if (tcHeld().join(",") !== tc.sig) renderChanges(); else tcUpdate(); }
+  function tcRefresh() { if (!$("tchanges")) return; if (tcSig() !== tc.sig) renderChanges(); else tcUpdate(); }
   function tcChanges() {
     return tc.rows.filter(function (r) { return r.t.trim() && +r.amt > 0; }).map(function (r) {
       var c = { t: r.t.trim().toUpperCase(), side: r.side, px: +r.px > 0 ? +r.px : undefined, funding: r.fund, from: r.from };
+      var k = tcPicked(r.hold, c.t), fk = tcPicked(r.fromHold, r.from);
+      if (k >= 0) c.row = k;
+      if (fk >= 0) c.fromRow = fk;
       if (r.unit === "dollars") c.dollars = +r.amt; else c.shares = +r.amt;
       return c;
     });
@@ -954,10 +1020,13 @@
     var dd = function (a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }, on = tcLongTermOn(acq);
     return { days: dd(acq, today), on: on, left: Math.max(0, dd(today, on)), long: today >= on, future: acq > today };
   }
-  function tcTaxHtml(t, a, h0) {
-    if (!h0) return "";
-    var n = 0, R = 0; a.trades.forEach(function (x) { if (x.t === t && x.side === "sell") { n += x.n; R += x.n * x.px; } });
-    if (!(n > 0)) return "";
+  /* One tax line per account sold, each with that row's own cost and date. */
+  function tcTaxHtml(t, a) {
+    var by = {}, ix = rowsOf(state.holdings, t);
+    a.trades.forEach(function (x) { if (x.t !== t || x.side !== "sell" || !state.holdings[x.row]) return; var b = by[x.row] = by[x.row] || { n: 0, R: 0 }; b.n += x.n; b.R += x.n * x.px; });
+    return Object.keys(by).map(function (k) { return by[k].n > 0 ? tcTaxLine(t, by[k].n, by[k].R, state.holdings[k], ix.length > 1 ? ", " + rowPlace(state.holdings, +k, ix) : "") : ""; }).join("");
+  }
+  function tcTaxLine(t, n, R, h0, place) {
     var f = [], hp = holdPeriod(h0.acq);
     if (h0.acct === "ira") f.push("In an IRA or 401k, this sale is not taxed in the account.");
     else {
@@ -973,7 +1042,7 @@
       else f.push(+h0.cost > 0 && g < 0 ? "Held under a year, so it is a short-term loss. It turns long-term on " + hp.on + "." :
         "Held under a year, so it is short-term and taxed as ordinary income. It turns long-term on " + hp.on + ", in " + hp.left + " day" + (hp.left === 1 ? "" : "s") + "; long-term rates are usually much lower.");
     }
-    return '<p class="small-note tc-tax"><strong>Tax:</strong> ' + esc(f.join(" ")) + " Uses one average cost and the acquired date; your broker's lots may differ.</p>";
+    return '<p class="small-note tc-tax"><strong>Tax' + esc(place) + ':</strong> ' + esc(f.join(" ")) + " Uses one average cost and the acquired date; your broker's lots may differ.</p>";
   }
   function tcPosHtml(t, a, e0, e1, h0, h1, mo) {
     var r = e1.rows.filter(function (x) { return x.t === t; })[0] || e0.rows.filter(function (x) { return x.t === t; })[0];
@@ -992,7 +1061,7 @@
       ["range", "Likely position range at " + tcMonths(mo) + " (about 2 in 3 chance)", rng(sh0), rng(sh1), "shown"],
       ["chance", "Chance it ends above average cost: 1 month, 6 months, 1 year", chTxt(sh0, c0), chTxt(sh1, c1), vol != null && sh0 > 0 && sh1 > 0 ? tcMark(chance(c0, mo), chance(c1, mo), false) : "shown"]];
     var h = '<div class="tc-pos" data-t="' + esc(t) + '"><h3 style="margin-top:18px">' + esc(t) + " at " + usd2(P) + "</h3>" +
-      (r.short && vol != null ? '<p class="small-note">' + esc(t) + "'s figures use " + pct(vol, 0) + " volatility from " + r.n + " days since listing, so treat them as rough.</p>" : "") + tcTaxHtml(t, a, h0) +
+      (r.short && vol != null ? '<p class="small-note">' + esc(t) + "'s figures use " + pct(vol, 0) + " volatility from " + r.n + " days since listing, so treat them as rough.</p>" : "") + tcTaxHtml(t, a) +
       '<div class="table-scroll"><table class="tc-pos-table"><thead><tr><th>' + esc(t) + '</th><th class="num">As held</th><th class="num">After the change</th><th>Mark</th></tr></thead><tbody>' +
       rows.map(function (x) { return '<tr data-k="' + x[0] + '"><th scope="row">' + esc(x[1]) + '</th><td class="num before">' + esc(x[2]) + '</td><td class="num after">' + esc(x[3]) + '</td><td class="mark ' + tcMarkCls(x[4]) + '">' + x[4] + "</td></tr>"; }).join("") + "</tbody></table></div>";
     if (vol == null) return h + '<p class="small-note">' + esc(t) + " is not in your price data, so there are no scenarios. Add it to watchlist.local.csv and run fetch_data.py.</p></div>";
@@ -1012,7 +1081,7 @@
     if (!ch.length) { out.innerHTML = '<p class="empty">Add a ticker and an amount to see the portfolio before and after.</p>'; return; }
     var p0 = { holdings: state.holdings, cash: state.cash, margin: state.margin, limits: L, strategy: state.strategy };
     var a = applyChanges(state.holdings, state.cash, state.margin, ch);
-    var p1 = { holdings: a.holdings, cash: a.cash, margin: a.margin, limits: L, strategy: state.strategy };
+    var p1 = { holdings: a.holdings, cash: a.cash, margin: a.margin, limits: L, strategy: state.strategy, iraCash: a.iraCash };
     var e0 = evaluate(p0), e1 = evaluate(p1), mo = tc.mo, m0 = tcMeasures(e0, p0, mo), m1 = tcMeasures(e1, p1, mo), rows = [];
     var add = function (k, label, b, af, mark, wt, tip) { rows.push({ k: k, label: label, b: b, a: af, mark: mark, wt: wt, tip: tip }); };
     var list = function (xs) { return xs.length ? xs.length + ": " + xs.join(", ") : "none"; };
@@ -1074,12 +1143,17 @@
     var first = mo <= 6 ? "short" : "long", rank = function (w) { return w === "fit" ? 0 : w === first ? 1 : w === "both" ? 2 : 3; };
     rows.forEach(function (r, i) { r.i = i; });
     rows.sort(function (x, y) { return rank(x.wt) - rank(y.wt) || x.i - y.i; });
-    var pos = "", done = {}, find = function (H, t) { return H.filter(function (h) { return (h.t || "").toUpperCase() === t; })[0]; };
+    var pos = "", done = {}, find = function (H, t) {   // the whole stock: every row's shares, at their average cost (unknown if any row's is)
+      var x = rowsOf(H, t).map(function (i) { return H[i]; }), sh = 0, paid = 0;
+      if (x.length < 2) return x[0];
+      x.forEach(function (h) { sh += +h.sh; paid += +h.sh * (+h.cost || 0); });
+      return { sh: sh, cost: x.every(function (h) { return +h.cost > 0; }) ? paid / sh : 0 };
+    };
     ch.forEach(function (c) { if (done[c.t]) return; done[c.t] = 1; pos += tcPosHtml(c.t, a, e0, e1, find(state.holdings, c.t), find(a.holdings, c.t), mo); });
     out.innerHTML = '<ul class="flags" id="tc-notes">' + a.notes.map(function (n) { return '<li class="' + (n.lvl === "bad" ? "bad" : "warn") + '">' + esc(n.msg) + "</li>"; }).join("") + "</ul>" +
       '<div class="table-scroll"><table id="tc-table"><thead><tr><th>Measure</th><th class="num">Before</th><th class="num">After</th><th>Mark</th></tr></thead><tbody>' +
       rows.map(function (r) { return '<tr data-k="' + esc(r.k) + '"' + (r.wt === "fit" ? ' class="tc-fit"' : "") + '><th scope="row"' + (r.tip ? ' data-tip="' + r.tip + '"' : "") + ">" + esc(r.label) + '</th><td class="num before">' + esc(r.b) + '</td><td class="num after">' + esc(r.a) + '</td><td class="mark ' + tcMarkCls(r.mark) + '">' + r.mark + "</td></tr>"; }).join("") + "</tbody></table></div>" +
-      '<p class="small-note">The shaded rows are how the change fits your strategy. The rest are ordered for a ' + first + " horizon (" + tcMonths(mo) + "). Each mark compares one measure on its own; weighing them is your call. Sale proceeds repay any margin loan first, then go to cash.</p>" + pos;
+      '<p class="small-note">The shaded rows are how the change fits your strategy. The rest are ordered for a ' + first + " horizon (" + tcMonths(mo) + "). Each mark compares one measure on its own; weighing them is your call. Sale proceeds repay any margin loan first, then go to cash." + (a.iraCash > 0 && e0.margin.loan > 0 ? " Money from an IRA sale stays in cash: an IRA can't repay the loan." : "") + "</p>" + pos;
   }
   function bindChanges() {
     var el = $("tchanges"); if (!el) return;
@@ -1087,9 +1161,13 @@
       var id = e.target.id;
       if (id === "tc-mo") { var v = Math.round(+e.target.value); if (e.target.value !== "" && v >= 1 && v <= 120) { tc.mo = v; tcUpdate(); } else if (e.type === "change") e.target.value = tc.mo; return; }
       if (id === "tc-dr") { var d = +e.target.value; if (e.target.value !== "" && isFinite(d) && d > -100) { tc.dr = d; tcUpdate(); } return; }
-      var row = e.target.closest(".tc-row"), f = (String(e.target.className).match(/\btc-(t|side|amt|unit|px|fund|from)\b/) || [])[1];
+      var row = e.target.closest(".tc-row"), f = (String(e.target.className).match(/\btc-(t|side|amt|unit|px|fund|from|acct)\b/) || [])[1];
       if (!row || !f) return;
-      tc.rows[+row.getAttribute("data-i")][f] = e.target.value;
+      var i = +row.getAttribute("data-i"), R = tc.rows[i], v2 = e.target.value;
+      if (f === "acct") R.hold = v2 === "" ? null : state.holdings[+v2];
+      else if (f === "from") { R.from = v2.split("#")[0]; R.fromHold = v2.indexOf("#") > 0 ? state.holdings[+v2.split("#")[1]] : null; }
+      else R[f] = v2;
+      if (f === "t") row.querySelector(".tc-acct-slot").innerHTML = tcAcctHtml(R, i);
       if (f === "fund") row.querySelector(".tc-from").disabled = e.target.value !== "swap";
       tcUpdate();
     };

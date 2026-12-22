@@ -123,6 +123,7 @@ const byK = (e, k) => e.flags.filter((f) => f.k === k);
       g.bars = await page.$$eval("#balance .bars:first-of-type .bar-label", (x) => x.map((y) => y.textContent));
       await page.fill(".tc-row .tc-t", "AAPL"); await page.dispatchEvent(".tc-row .tc-t", "change");
       await page.selectOption(".tc-row .tc-unit", "dollars"); await page.fill(".tc-row .tc-amt", "4000");
+      if (await page.$(".tc-acct")) await page.selectOption(".tc-acct", { index: 1 });   // held in several rows: the owner picks one
       await page.waitForSelector("#tc-table tr[data-k]");
       g.changes = strip(await text(page, "#tc-table"));
       check("panels: no page errors", page.errs.length === 0, page.errs.join("; "));
