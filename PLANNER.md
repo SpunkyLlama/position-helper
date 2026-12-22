@@ -38,7 +38,7 @@ only this file), and CI runs them on every PR.
 | 4b | Test changes panel, tax note, plain labels | G3 | | 4a, 2a, 3a, 3b | Done: #36, then #37, #38 |
 | 3c | Typed ETF sector split | G1 | | 2a | Done: #40 |
 | — | Latest close beside a typed price | G1 | | | Done: #39 |
-| **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | **Next** |
+| **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, then part 2 |
 | 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | To do |
 | 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | To do |
 | 6 | Merging CSV import: update holdings without wiping roles, targets and splits | G4 | medium | 2b | To do |
@@ -48,7 +48,7 @@ only this file), and CI runs them on every PR.
 
 ## Tasks
 
-### 3d: N-PORT look-through (next)
+### 3d: N-PORT look-through (built)
 
 - [x] Decide with the owner how to match N-PORT holdings to tickers. Owner chose an ISIN map (2026-12-22):
       `etf_isins.csv`. N-PORT has no tickers; ISIN is the only identifier on every holding (CUSIP is blank for
@@ -59,10 +59,15 @@ only this file), and CI runs them on every PR.
 - [x] Build `scripts/fetch_etf_holdings.py`, which writes `out/etf-holdings.json`. Checked live on 2026-12-22:
       7 watchlist funds found; GLD has no N-PORT (grantor trust).
 - [x] Add the Python test as its own step in `.github/workflows/tests.yml`.
-- [ ] Red tests for the app half: overlap ("NVDA 4% direct + 3% via QQQ"); the per-stock limit on the combined
-      weight; the as-of date shown.
-- [ ] App: load the holdings file, show overlap, and check per-stock limits on the combined figure. Where a fund
-      has both, decide whether N-PORT data replaces the typed sector split.
+- [x] Owner decided (2026-12-22): the typed sector split stays. N-PORT data is for stock overlap only and never moves a
+      sector figure.
+- [x] Red tests for the app half: `tests/lookthrough.test.cjs`.
+- [x] App: load the holdings file, list the stocks inside funds with as-of dates, and check the per-stock limit on the
+      combined weight in Balance, Test changes, Decide, the Portfolio what-if and Screen. All of it goes through
+      `lookThrough()` in `docs/app.js`.
+- [ ] Older gap, owner decides: with no fund involved, the per-stock limit is checked per row, so one stock split across
+      a taxable account and an IRA is not added together.
+- [ ] `etf_isins.csv` has no row for ENPH or ANT, so funds holding them count them as other.
 
 ### 7: Investor lenses
 
