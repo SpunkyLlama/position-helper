@@ -22,7 +22,7 @@ only this file), and CI runs them on every PR.
 |---|---|---|---|
 | G1 | **Where is my portfolio now?** Value, weights, sectors, correlation, volatility, against the user's limits | Every limit, including per-stock limits inside ETFs, is checked on share of equity | Done: 3d, and one stock in two accounts counts once |
 | G2 | **What is each position for, and is it doing that job?** A role and target per holding, drift from the plan | Roles, targets and drift are shown, and investor lenses compare the portfolio with known styles | Roles and drift done (2a, 2b); lenses built (step 7), rules waiting for the owner |
-| G3 | **What happens if I add or remove shares?** Before and after for any buy, sell or new ticker | Test changes covers every measure, and one position's plans (hold, trim, add, exit) sit side by side | Test changes done (4a, 4b); plans are step 5 |
+| G3 | **What happens if I add or remove shares?** Before and after for any buy, sell or new ticker | Test changes covers every measure, and one position's plans (hold, trim, add, exit) sit side by side | Test changes done (4a, 4b); plans built (5) |
 | G4 | **Usable by other people**, each with their own data in their own browser | A first-run step asks for limits, maintenance and horizon, and price data works without Python | Not started; Python stays the route for now |
 
 ## Steps
@@ -39,8 +39,8 @@ only this file), and CI runs them on every PR.
 | 3c | Typed ETF sector split | G1 | | 2a | Done: #40 |
 | — | Latest close beside a typed price | G1 | | | Done: #39 |
 | **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, #44 |
-| 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | Built; owner edits the rules |
-| 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | To do |
+| 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | Done: #48, #49; owner may still edit the rules |
+| 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | Built |
 | 6 | Merging CSV import: update holdings without wiping roles, targets and splits | G4 | medium | 2b | To do |
 | 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | To do |
 | 9 | Browser API key route for price data | G4 | high | 8 | Later: needed for long-term use by others |
@@ -82,8 +82,8 @@ only this file), and CI runs them on every PR.
 
 ### 5: Compare plans for one position
 
-- [ ] Red tests: hold, trim, add and exit for one holding, each through `applyChanges()` and `evaluate()`.
-- [ ] Columns side by side on the Decide tab, with no blended score.
+- [x] Red tests: `tests/plans.test.cjs`. Hold, trim, add and exit for one holding, each through `applyChanges()` and `evaluate()`.
+- [x] Columns side by side on the Decide tab, with no blended score. The rows come from `tcRows()`, which Test changes also uses.
 
 ### Open questions and loose ends
 

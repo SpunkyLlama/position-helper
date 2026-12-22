@@ -64,6 +64,16 @@ In the Decide tab, **Thesis kill rules** lets you write up to three rules per ho
 
 The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the filings panel works on the demo.
 
+## Compare plans (Decide tab)
+
+Hold, trim, add and exit for one holding, side by side, using the same calculations as Test changes. Each mark compares one figure with Hold. There is no total score and no recommended plan.
+
+- **Starting amounts,** which you can change. Trim goes down to the top of your target or your per-stock limit, whichever is lower; the limit counts shares held through your funds. Add is a third of the room left under your limits and target. Exit is every share in the account you picked.
+- **Paying for the add:** new money, cash, selling the rest pro rata, or margin (not offered for an IRA holding).
+- **A stock in two accounts:** trades use the account you picked; weights, limits and outcomes count both.
+- **Horizon and assumed return** are the What if sliders. "Show every measure" adds the rest of the Test changes rows.
+- **Not included:** the tax you would owe, trading costs, and tax on the holdings a pro rata add sells. The room for an add to a *fund* counts the fund's own weight and sector tag, not the stocks inside it; the rows below do count them.
+
 ## How the What if panel works
 
 The price band assumes the log price is normally distributed with the stock's past-year volatility (times the volatility slider), a median at today's price (or moving at the annual return you assume; default none) and no dividends. The assumed return is your input, not an estimate. The chance of reaching a target is read off that distribution. It describes a range from past volatility, which understates a crash. It does not predict a price, and the probability is only as good as that assumption.
