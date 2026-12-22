@@ -46,6 +46,20 @@ The SEC requires every script to identify itself, so set `SEC_USER_AGENT` to you
 
 For each stock it rebuilds discrete quarters from 10-Q and 10-K data (cash-flow items are year-to-date differences) and computes gross and operating margin, revenue growth, operating cash flow over net income, free cash flow after stock-based compensation, share-count change, days sales outstanding, remaining performance obligations growth, interest coverage and capex against depreciation. It raises plain-language flags for the red flags in the study notes. Banks and insurers have no gross margin, so no flags are raised for them. Funds and ETFs have no filings and are skipped. A `cik` column in your watchlist overrides the ticker lookup.
 
+## ETF holdings (SEC Form N-PORT)
+
+`scripts/fetch_etf_holdings.py` reads each watchlist fund's latest public N-PORT filing and writes `out/etf-holdings.json`: each fund's as-of date, the weight of every watchlist stock it holds, and how much is in other stocks or in things that are not stocks (bonds, cash pools, derivatives). The app does not read this file yet; that is step 3d's second part.
+
+```
+SEC_USER_AGENT="Your Name you@example.com" python scripts/fetch_etf_holdings.py
+```
+
+- **Matching.** N-PORT lists no tickers, so holdings are matched through `etf_isins.csv` (ticker, ISIN, name; one row per share class, so GOOGL has two). When you add a stock to the watchlist, add its ISIN there too, or the stock counts as other.
+- **Lag.** Funds file quarterly, about 60 days after the quarter ends, so the holdings can be three to five months old. Each fund carries its as-of date.
+- **Not every fund files N-PORT.** GLD is a grantor trust that holds gold, not a 1940 Act fund, so it has no N-PORT filing and is left out.
+- **Speed.** A trust that files for hundreds of funds (iShares, ETF Series Solutions) is searched one filing header at a time. The first run takes about five minutes; later runs reuse `out/nport-series-cache.json`.
+- Percents are of the fund's net assets and can add up past 100%: a fund that lends shares reinvests the cash collateral (QTUM held 12% in a cash pool on 2026-09-30).
+
 In the Decide tab, **Thesis kill rules** lets you write up to three rules per holding, such as "gross margin falls below 45% for 2 quarters". A tripped rule shows as a flag and offers the thesis branch of the decision tree.
 
 The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the filings panel works on the demo.
