@@ -166,3 +166,11 @@ node tests/lookthrough.test.cjs
 ```
 
 Loads a small made-up `etf-holdings.json` with round numbers (NVDA 8% direct + 4% via SPY + 1% via QTUM = 13%) and checks that every tab counts funds in the per-stock limit the same way: the Balance panel, Test changes, Decide (room, trim, both what-ifs), the Portfolio what-if and the Screen notes. It also checks that sectors, volatility and effective N do not move, and that nothing changes when no file is loaded.
+
+## One stock in two accounts
+
+```
+node tests/twoaccounts.test.cjs
+```
+
+Splitting a holding across a taxable account and an IRA must not change any portfolio-level answer. The suite opens the same portfolio whole and split, and requires the Balance check, Test changes, Portfolio what-if and descriptive stats to read the same. It also checks the limit, targets, correlation and effective N by hand, Decide's room and trim figures, and that margin math still leaves the IRA out.

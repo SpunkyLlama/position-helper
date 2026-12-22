@@ -20,7 +20,7 @@ only this file), and CI runs them on every PR.
 
 | # | Goal | Done when | Status |
 |---|---|---|---|
-| G1 | **Where is my portfolio now?** Value, weights, sectors, correlation, volatility, against the user's limits | Every limit, including per-stock limits inside ETFs, is checked on share of equity | Mostly done; per-stock limits inside ETFs wait on 3d |
+| G1 | **Where is my portfolio now?** Value, weights, sectors, correlation, volatility, against the user's limits | Every limit, including per-stock limits inside ETFs, is checked on share of equity | Done: 3d, and one stock in two accounts counts once |
 | G2 | **What is each position for, and is it doing that job?** A role and target per holding, drift from the plan | Roles, targets and drift are shown, and investor lenses compare the portfolio with known styles | Roles and drift done (2a, 2b); lenses are step 7 |
 | G3 | **What happens if I add or remove shares?** Before and after for any buy, sell or new ticker | Test changes covers every measure, and one position's plans (hold, trim, add, exit) sit side by side | Test changes done (4a, 4b); plans are step 5 |
 | G4 | **Usable by other people**, each with their own data in their own browser | A first-run step asks for limits, maintenance and horizon, and price data works without Python | Not started; Python stays the route for now |
@@ -38,7 +38,7 @@ only this file), and CI runs them on every PR.
 | 4b | Test changes panel, tax note, plain labels | G3 | | 4a, 2a, 3a, 3b | Done: #36, then #37, #38 |
 | 3c | Typed ETF sector split | G1 | | 2a | Done: #40 |
 | — | Latest close beside a typed price | G1 | | | Done: #39 |
-| **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, then part 2 |
+| **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, #44 |
 | 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | To do |
 | 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | To do |
 | 6 | Merging CSV import: update holdings without wiping roles, targets and splits | G4 | medium | 2b | To do |
@@ -65,8 +65,11 @@ only this file), and CI runs them on every PR.
 - [x] App: load the holdings file, list the stocks inside funds with as-of dates, and check the per-stock limit on the
       combined weight in Balance, Test changes, Decide, the Portfolio what-if and Screen. All of it goes through
       `lookThrough()` in `docs/app.js`.
-- [ ] Older gap, owner decides: with no fund involved, the per-stock limit is checked per row, so one stock split across
-      a taxable account and an IRA is not added together.
+- [x] One stock in two accounts counts as one stock (2026-12-22): the limit, correlation, clusters, effective N and
+      every panel use its total. Owner decided that a Target % means the whole stock. Contract and tests:
+      `tests/twoaccounts.test.cjs`.
+- [ ] Owner decides: a sale in Test changes only sees a stock's first row, so with 30 shares taxable and 30 in an IRA,
+      selling 50 is cut to 30. Which account sells first is a tax choice.
 - [ ] `etf_isins.csv` has no row for ENPH or ANT, so funds holding them count them as other.
 
 ### 7: Investor lenses
