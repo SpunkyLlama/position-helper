@@ -169,3 +169,10 @@ select[data-f="role"] { min-width: 132px; }
 .tc-scen th .sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 #tc-paste { width: 100%; font-family: var(--f-mono); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lens { border-top: 1px solid var(--line); padding: 10px 0; }
+.lens summary { cursor: pointer; } .lens[open] summary { margin-bottom: 8px; }
+.lens-n { color: var(--muted); margin-left: 6px; }
+.lens tbody th { font: inherit; font-weight: 600; text-transform: none; letter-spacing: normal; white-space: normal; color: var(--ink); }
+.lens tbody th .sub { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.lens td:last-child { white-space: normal; }
+.lens .table-scroll + .small-note { margin-top: 10px; }
