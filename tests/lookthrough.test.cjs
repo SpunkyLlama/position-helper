@@ -115,7 +115,7 @@ const tcRow = (page, k) => page.$$eval("#tc-table tr[data-k]", (rs, key) => { co
     const over = flagsOf(await ev(page, [H("NVDA", 12000), H("SPY", 50000), H("JNJ", 38000)], 10), "NVDA");
     check("direct already over: one breach, with the fund part added", over.length === 1 && over[0].k === "stock" && over[0].msg === "NVDA is 12.0% of the portfolio, over your 10% per-stock limit. Counting your funds it is 16.0% (12.0% direct + 4.0% via SPY).", JSON.stringify(over));
     const rowsOver = flagsOf(await ev(page, [H("NVDA", 12000), H("NVDA", 11000, "ira"), H("SPY", 50000), H("JNJ", 27000)], 10), "NVDA");
-    check("direct over on two rows: the fund part is said once", rowsOver.length === 2 && rowsOver.filter((y) => /Counting your funds/.test(y.msg)).length === 1, JSON.stringify(rowsOver));
+    check("direct over on two rows: one breach on the total, fund part included", rowsOver.length === 1 && rowsOver[0].msg === "NVDA is 23.0% of the portfolio (12.0% taxable + 11.0% IRA), over your 10% per-stock limit. Counting your funds it is 27.0% (23.0% direct + 4.0% via SPY).", JSON.stringify(rowsOver));
     const loan = await ev(page, EXAMPLE, 10, { margin: { loan: "50000", maint: 30 } });
     check("with a loan, on equity: 26%", nv(loan) && near(nv(loan).total, 0.26) && /of your equity/.test((flagsOf(loan, "NVDA")[0] || {}).msg), JSON.stringify(flagsOf(loan, "NVDA")));
     check("evaluate: no page errors", page.errs.length === 0, page.errs.join("; "));
