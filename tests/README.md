@@ -190,3 +190,11 @@ node tests/lenses.test.cjs
 ```
 
 Checks every kind of lens rule by hand on made-up filings, that missing data is never a pass, the Portfolio tab's summary and the rows in Test changes. The engine checks use their own rules, so changing a number in `docs/lenses.js` never breaks them. A separate section checks that `docs/lenses.js` itself is well formed: each rule is one the app knows, has its numbers, and has a reason.
+
+## Compare plans
+
+```
+node tests/plans.test.cjs
+```
+
+Hold, trim, add and exit side by side on the Decide tab. The example's numbers are worked out by hand. The suite also checks each starting amount, each way to pay for the add, a stock in two accounts, shares held through funds and missing data, and requires every row to equal Test changes given the same trade.
