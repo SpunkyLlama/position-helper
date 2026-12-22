@@ -411,7 +411,7 @@
   function stockWarnings(rows, th, max, OF, only) {
     var out = [], seen = {};
     rows.forEach(function (r) {
-      if (!(r.w > max / 100)) return;
+      if (!overStock(r.w, max)) return;
       out.push(["bad", r.t + " would be " + pct(r.w) + " " + OF + ", over your " + max + "% per-stock limit." + (seen[r.t] ? "" : throughAlso(throughOf(th, r.t), "would be"))]); seen[r.t] = 1;
     });
     th.forEach(function (x) {
@@ -419,6 +419,30 @@
       out.push(["bad", throughMsg(x, "would be", OF, max)]);
     });
     return out;
+  }
+  /* One entry per ticker, in order of first appearance: a stock held in a taxable account and an IRA is one stock.
+     Weight, value and shares are added; rows keeps the parts. Rows with no ticker yet stay separate. Anything that asks
+     about the portfolio uses this; cost, gain, tax and margin stay per row. */
+  function byTicker(rows) {
+    var by = Object.create(null), out = [];
+    rows.forEach(function (r) {
+      var s = r.t ? by[r.t] : null;
+      if (!s) {
+        s = { t: r.t, w: 0, value: 0, sh: 0, vol: r.vol, maxdd: r.maxdd, hasData: r.hasData, short: r.short, n: r.n, adv: r.adv, sector: r.sector, rows: [] };
+        if (r.t) by[r.t] = s;
+        out.push(s);
+      }
+      s.w += r.w; s.value += r.value || 0; s.sh += r.sh || 0; s.rows.push(r);
+    });
+    out.forEach(function (s) { s.advPct = s.adv ? s.sh / s.adv : null; });
+    return out;
+  }
+  function stockOf(e, t) { return e.stocks.filter(function (s) { return s.t === t; })[0] || null; }
+  /* " (6.0% taxable + 6.0% IRA)" for a stock held in both kinds of account, else "". */
+  function acctParts(s) {
+    var tx = 0, ira = 0;
+    s.rows.forEach(function (r) { if (r.acct === "ira") ira += r.w; else tx += r.w; });
+    return tx > 0 && ira > 0 ? " (" + pct(tx) + " taxable + " + pct(ira) + " IRA)" : "";
   }
   function evaluate(p) {
     var L = Object.assign({}, DEFAULT_LIMITS, p.limits), rows = [], invested = 0;
@@ -440,16 +464,19 @@
        when the loan is larger than everything (equity at or below 0), weights stay shares of holdings + cash. */
     var mg = p.margin || {}, loan = Math.max(0, parseFloat(mg.loan) || 0), maint = okMaint(mg.maint) ? +mg.maint / 100 : 0.3, rate = Math.max(0, parseFloat(mg.rate) || 0);
     var equity = total - loan, base = loan > 0 && equity > 0 ? equity : total;
-    rows.forEach(function (r) { r.w = base ? r.value / base : 0; r.drift = drift(r.w, r.tgt); });
+    rows.forEach(function (r) { r.w = base ? r.value / base : 0; });
+    var stocks = byTicker(rows);
+    // A target is for the whole stock, so each row's target is checked against the stock's total.
+    stocks.forEach(function (s) { s.rows.forEach(function (r) { r.drift = drift(s.w, r.tgt); }); });
     var OF = base !== total ? "of your equity" : "of the portfolio";
     var sectors = {};
     rows.forEach(function (r) { addSector(sectors, r.sector, r.w, r.split); });
     var assumed = false;
     var pv = portVol(rows.map(function (r) { return { t: r.t, w: r.w, vol: r.vol }; }), function () { assumed = true; });
     var flags = [], through = lookThrough(rows, base), direct = {};
-    rows.forEach(function (r) {
-      if (r.w > L.maxStock / 100) {
-        var f = { lvl: "bad", k: "stock", t: r.t, msg: r.t + " is " + pct(r.w) + " " + OF + ", over your " + L.maxStock + "% per-stock limit." }, x = direct[r.t] ? null : throughOf(through, r.t);
+    stocks.forEach(function (r) {
+      if (overStock(r.w, L.maxStock)) {
+        var f = { lvl: "bad", k: "stock", t: r.t, msg: r.t + " is " + pct(r.w) + " " + OF + acctParts(r) + ", over your " + L.maxStock + "% per-stock limit." }, x = throughOf(through, r.t);
         if (x) { f.msg += throughAlso(x, "is"); f.w = x.total; }
         direct[r.t] = 1; flags.push(f);
       }
@@ -481,7 +508,14 @@
     if (loan > 0 && equity <= 0) flags.push({ lvl: "bad", k: "margin", msg: "Your margin loan of " + usd(loan) + " is more than your holdings plus cash, so your equity is negative (" + usd(equity) + "). Weights here use holdings plus cash." });
     else if (loan > 0 && mvT > 0 && cushion < 0) flags.push({ lvl: "bad", k: "margin", msg: "Account equity is " + pct(acctEquity / mvT) + " of your taxable holdings, under your " + margin.maint + "% maintenance requirement: this is a margin call now." });
     else if (dropToCall != null && dropToCall < L.ddBudget / 100) flags.push({ lvl: "warn", k: "margin", msg: "A " + pct(dropToCall) + " fall in your taxable holdings would bring a margin call, less than the " + L.ddBudget + "% fall at which you review a stock." });
-    rows.forEach(function (r) { if (r.drift === "under" || r.drift === "over") flags.push({ lvl: "warn", k: "drift", t: r.t, msg: driftMsg(r.t, r.w, r.drift, r.tgt, OF) }); });
+    stocks.forEach(function (s) {
+      var said = {};
+      s.rows.forEach(function (r) {
+        if (r.drift !== "under" && r.drift !== "over") return;
+        var msg = driftMsg(s.t, s.w, r.drift, r.tgt, OF);
+        if (!said[msg]) { said[msg] = 1; flags.push({ lvl: "warn", k: "drift", t: s.t, msg: msg }); }
+      });
+    });
     var st = p.strategy || {}, targets = st.sectorTargets || {}, sectorDrift = {}, sectorTgt = {}, known = {};
     // Sector names a target can match: the ones held, then every one in the price data. "Unknown" is not a sector.
     Object.keys(sectors).concat(DATA ? Object.keys(DATA.tickers).map(function (t) { return DATA.tickers[t].sector; }) : []).forEach(function (s) {
@@ -500,16 +534,16 @@
       sectorDrift[s] = d; sectorTgt[s] = g;
       if (d !== "in") flags.push({ lvl: "warn", k: "drift", s: s, msg: driftMsg(s, w, d, g, OF) });
     });
-    var pairs = [], parent = rows.map(function (_, k) { return k; });
+    var pairs = [], parent = stocks.map(function (_, k) { return k; });
     var root = function (k) { while (parent[k] !== k) { parent[k] = parent[parent[k]]; k = parent[k]; } return k; };
-    for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) {
-      var c = rho(rows[i].t, rows[j].t);
-      if (c != null && c > L.maxCorr) { parent[root(i)] = root(j); pairs.push({ a: rows[i].t, b: rows[j].t, c: c }); flags.push({ lvl: "warn", k: "corr", t: rows[i].t, t2: rows[j].t, msg: rows[i].t + " and " + rows[j].t + " move together (correlation " + c.toFixed(2) + ", limit " + L.maxCorr + "). Holding both is closer to one bet." }); }
+    for (var i = 0; i < stocks.length; i++) for (var j = i + 1; j < stocks.length; j++) {
+      var c = stocks[i].t && stocks[j].t ? rho(stocks[i].t, stocks[j].t) : null;
+      if (c != null && c > L.maxCorr) { parent[root(i)] = root(j); pairs.push({ a: stocks[i].t, b: stocks[j].t, c: c }); flags.push({ lvl: "warn", k: "corr", t: stocks[i].t, t2: stocks[j].t, msg: stocks[i].t + " and " + stocks[j].t + " move together (correlation " + c.toFixed(2) + ", limit " + L.maxCorr + "). Holding both is closer to one bet." }); }
     }
     /* Correlated clusters: holdings linked by a correlation over maxCorr, chained (A-B and B-C make A, B, C one
        group). A group of two or more whose combined weight passes the per-stock limit is one bet in disguise. */
     var groups = {}, clusters = [];
-    rows.forEach(function (r, k) { if (r.t) (groups[root(k)] = groups[root(k)] || []).push(r); });
+    stocks.forEach(function (r, k) { if (r.t) (groups[root(k)] = groups[root(k)] || []).push(r); });
     Object.keys(groups).forEach(function (g) {
       var m = groups[g]; if (m.length < 2) return;
       m.sort(function (a, b) { return b.w - a.w || (a.t < b.t ? -1 : a.t > b.t ? 1 : 0); });
@@ -520,17 +554,22 @@
       if (cl.w > L.maxStock / 100) flags.push({ lvl: "warn", k: "cluster", ts: cl.ts, msg: cl.ts.join(", ") + " move together (linked by correlations over " + L.maxCorr + ") and add up to " + pct(cl.w) + " " + OF + ", over your " + L.maxStock + "% per-stock limit. Size them as one position." });
     });
     // Effective number of positions over holdings only: each weight is a share of the invested amount, so cash does not count.
-    var ss = 0; rows.forEach(function (r) { if (invested > 0 && r.value > 0) { var x = r.value / invested; ss += x * x; } });
+    var ss = 0; stocks.forEach(function (r) { if (invested > 0 && r.value > 0) { var x = r.value / invested; ss += x * x; } });
     var effN = ss > 0 ? 1 / ss : null;
     if (pv != null && pv > L.volBudget / 100) flags.push({ lvl: "bad", k: "vol", msg: "The portfolio's typical swing is " + pct(pv) + " a year, over your " + L.volBudget + "% limit." });
-    rows.forEach(function (r) {
-      var co = companyFor(r.t);
+    stocks.forEach(function (r) {
+      var co = companyFor(r.t), said = {};
       if (!co) return;
-      evalRules(r.rules, co).forEach(function (e) { if (e.status === "tripped") flags.push({ lvl: "bad", k: "rule", t: r.t, msg: r.t + ": your rule \"" + e.label + "\" is true (latest " + fmtM(e.latest, e.def) + ")." }); });
+      r.rows.forEach(function (x) {
+        evalRules(x.rules, co).forEach(function (e) {
+          var msg = r.t + ": your rule \"" + e.label + "\" is true (latest " + fmtM(e.latest, e.def) + ").";
+          if (e.status === "tripped" && !said[msg]) { said[msg] = 1; flags.push({ lvl: "bad", k: "rule", t: r.t, msg: msg }); }
+        });
+      });
       co.flags.forEach(function (f) { flags.push({ lvl: f.lvl === "info" ? "info" : "warn", k: "filing", t: r.t, msg: r.t + ": " + f.msg }); });
     });
-    rows.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
-    return { rows: rows, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift, sectorTgt: sectorTgt, clusters: clusters, effN: effN, base: base, margin: margin, through: through };
+    stocks.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
+    return { rows: rows, stocks: stocks, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift, sectorTgt: sectorTgt, clusters: clusters, effN: effN, base: base, margin: margin, through: through };
   }
   /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
   function stressRho(r, stress) { return r + (stress || 0) * (1 - r); }
@@ -736,7 +775,7 @@
     if (!d.rows.length) { el.innerHTML = "<h2>Balance check</h2><p class=\"empty\">Add holdings to see how they sit against your limits.</p>"; return; }
     var anyBand = d.rows.some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; }) || Object.keys(d.sectorTgt).length > 0;
     var h = "<h2>Balance check</h2><p class=\"small-note\" style=\"margin-top:6px\">Black tick = your limit." + (anyBand ? " Dashed box = your target range." : "") + "</p>";
-    h += "<h3 style=\"margin-top:14px\">By stock</h3><div class=\"bars\">" + d.rows.slice().sort(function (a, b) { return b.w - a.w; }).map(function (r) { return bar(r.t || "?", r.w, L.maxStock / 100, r.w > L.maxStock / 100, r.tgt); }).join("") + "</div>";
+    h += "<h3 style=\"margin-top:14px\">By stock</h3><div class=\"bars\">" + d.stocks.slice().sort(function (a, b) { return b.w - a.w; }).map(function (s) { return bar(s.t || "?", s.w, L.maxStock / 100, overStock(s.w, L.maxStock), (s.rows.filter(function (r) { return r.tgt.lo != null || r.tgt.hi != null; })[0] || s.rows[0]).tgt); }).join("") + "</div>";
     h += throughHtml(d, L);
     // Held sectors, then targeted sectors you do not hold (at 0%), so every target has a bar to show against.
     var secs = Object.keys(d.sectors).concat(Object.keys(d.sectorTgt).filter(function (s) { return !(s in d.sectors); })).sort(function (a, b) { return (d.sectors[b] || 0) - (d.sectors[a] || 0); });
@@ -744,7 +783,7 @@
     if ((+state.cash) > 0) h += "<p class=\"small-note\">Cash is " + pct((+state.cash) / d.base) + " of the portfolio and counts as zero volatility.</p>";
     h += "<h3 style=\"margin-top:14px\">Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt data-tip='vol'>Typical swing in a year</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs your " + L.volBudget + "% limit" : "n/a") + "</dd>" +
       "<dt data-tip='corr'>Pairs over correlation limit</dt><dd class=\"" + (d.pairs.length ? "amb" : "") + "\">" + d.pairs.length + "</dd>" +
-      "<dt data-tip='effN'>Acts like this many equal holdings</dt><dd>" + (d.effN != null ? d.effN.toFixed(2) + " of " + d.rows.filter(function (r) { return r.value > 0; }).length : "n/a") + "</dd>" +
+      "<dt data-tip='effN'>Acts like this many equal holdings</dt><dd>" + (d.effN != null ? d.effN.toFixed(2) + " of " + d.stocks.filter(function (r) { return r.value > 0; }).length : "n/a") + "</dd>" +
       "<dt data-tip='cluster'>Groups that move together</dt><dd class=\"" + (d.clusters.some(function (c) { return c.w > L.maxStock / 100; }) ? "amb" : "") + "\">" + (d.clusters.length ? d.clusters.map(function (c) { return esc(c.ts.join(" + ")) + " (" + pct(c.w) + ")"; }).join("; ") : "none") + "</dd></dl>";
     if (d.margin.loan > 0) {
       var m = d.margin, secs2 = Object.keys(m.sectorDropToCall).filter(function (s) { return s !== "Unknown"; });
@@ -759,7 +798,7 @@
         "<p class=\"small-note\">With a loan, every weight above is a share of your equity (" + usd(m.equity) + "), so they add up to more than 100%. The margin-call math uses taxable holdings only (" + usd(m.mvT) + "), and cash offsets the loan. It assumes one " + m.maint + "% maintenance rate and no forced sales before the call; brokers can raise requirements without notice, so treat the drop to a call as a best case.</p>";
     }
     if (d.assumed) h += "<p class=\"small-note\">Some pairs had no correlation data and were assumed at 0.5.</p>";
-    d.rows.forEach(function (r) {
+    d.stocks.forEach(function (r) {
       if (r.short) h += "<p class=\"small-note\">" + esc(r.t) + "'s volatility is from " + r.n + " days of trading since it listed, so treat it as rough.</p>";
       if (r.w > 0 && r.vol == null) h += "<p class=\"small-note\">" + esc(r.t) + " is left out of the portfolio volatility estimate (no volatility figure yet).</p>";
     });
@@ -875,7 +914,7 @@
   function tcMark(b, a, lowerBetter) { if (b == null || a == null) return "unknown"; if (Math.abs(a - b) < 1e-9) return "same"; return (a < b) === lowerBetter ? "better" : "worse"; }
   function tcMarkCls(k) { return k === "better" ? "pos" : k === "worse" ? "neg" : k === "unknown" ? "amb" : ""; }
   function tcMeasures(e, p, mo) {
-    var L = state.limits, m = { e: e }, rows = e.rows.filter(function (r) { return r.value > 0; });
+    var L = state.limits, m = { e: e }, rows = e.stocks.filter(function (r) { return r.value > 0; });
     m.largest = rows.reduce(function (a, r) { return r.w > a.w ? r : a; }, { w: 0, t: "none" });
     m.avgCorr = avgCorr(rows.map(function (r) { return { t: r.t, w: r.w, vol: r.vol }; }), 0); m.maxPair = null;
     for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) { var c = rho(rows[i].t, rows[j].t); if (c != null && (!m.maxPair || c > m.maxPair.c)) m.maxPair = { c: c, a: rows[i].t, b: rows[j].t }; }
@@ -897,7 +936,7 @@
     });
     m.fil = e.flags.filter(function (f) { return f.k === "filing" && f.lvl !== "info"; }).length;
     m.secOff = Object.keys(e.sectorDrift).filter(function (s) { return e.sectorDrift[s] !== "in"; });
-    m.tgtOff = e.rows.filter(function (r) { return r.drift === "under" || r.drift === "over"; }).map(function (r) { return r.t; });
+    m.tgtOff = e.stocks.filter(function (s) { return s.rows.some(function (r) { return r.drift === "under" || r.drift === "over"; }); }).map(function (r) { return r.t; });
     m.clus = e.clusters.filter(function (c) { return c.w > L.maxStock / 100; });
     m.cash = +p.cash || 0;
     return m;
@@ -990,12 +1029,12 @@
     var lim = L.maxStock / 100, seen = {};
     ch.forEach(function (c) {
       if (seen[c.t]) return; seen[c.t] = 1;
-      var w0 = (e0.rows.filter(function (r) { return r.t === c.t; })[0] || { w: 0 }).w, w1 = (e1.rows.filter(function (r) { return r.t === c.t; })[0] || { w: 0 }).w;
+      var w0 = (stockOf(e0, c.t) || { w: 0 }).w, w1 = (stockOf(e1, c.t) || { w: 0 }).w;
       add("w:" + c.t, c.t + " weight (limit " + L.maxStock + "%)", pct(w0), pct(w1), w1 > lim && w1 > w0 + 1e-9 ? "worse" : w0 > lim && w1 < w0 - 1e-9 ? "better" : "shown", "long");
     });
     // Stocks inside funds, before or after: the largest of them, then each changed ticker, direct and through funds added.
     var ths = {}; e0.through.concat(e1.through).forEach(function (x) { ths[x.t] = 1; });
-    var all = function (e, t) { var x = throughOf(e.through, t); return x ? x.total : e.rows.reduce(function (s, r) { return s + (r.t === t ? r.w : 0); }, 0); };
+    var all = function (e, t) { var x = throughOf(e.through, t); return x ? x.total : (stockOf(e, t) || { w: 0 }).w; };
     var topTh = function (e) { return Object.keys(ths).reduce(function (b, t) { var w = all(e, t); return w > b.w ? { t: t, w: w } : b; }, { t: "none", w: 0 }); };
     if (Object.keys(ths).length) {
       var t0 = topTh(e0), t1 = topTh(e1);
@@ -1107,8 +1146,10 @@
     var d = derive(), h = d.rows[+state.pick] || null;
     if (!h) return null;
     var L = state.limits, hp = holdPeriod(h.acq), days = hp && !hp.future ? hp.days : null;
-    return { d: d, h: h, s: { ticker: h.t, shares: h.sh, cost: h.cost, price: h.price || h.cost, value: h.value, basis: h.sh * h.cost, plUsd: h.value - h.sh * h.cost,
-      pl: h.sh * h.cost ? (h.value - h.sh * h.cost) / (h.sh * h.cost) : 0, weight: h.w, maxw: L.maxStock / 100, days: days, hp: hp, hasCost: h.cost > 0, taxable: h.acct !== "ira", port: d.base, sector: h.sector, breakeven: (h.price || h.cost) ? h.cost / (h.price || h.cost) - 1 : 0 } };
+    var st = d.stocks.filter(function (x) { return x.rows.indexOf(h) >= 0; })[0];
+    // weight and held are the whole stock, over every account; shares, cost, value and gain are this row's.
+    return { d: d, h: h, s: { ticker: h.t, held: st.value, other: st.value - h.value, parts: acctParts(st), shares: h.sh, cost: h.cost, price: h.price || h.cost, value: h.value, basis: h.sh * h.cost, plUsd: h.value - h.sh * h.cost,
+      pl: h.sh * h.cost ? (h.value - h.sh * h.cost) / (h.sh * h.cost) : 0, weight: st.w, maxw: L.maxStock / 100, days: days, hp: hp, hasCost: h.cost > 0, taxable: h.acct !== "ira", port: d.base, sector: h.sector, breakeven: (h.price || h.cost) ? h.cost / (h.price || h.cost) - 1 : 0 } };
   }
   function taxLoss(s) {
     if (!s.taxable) return "In an IRA or 401k a loss gives no tax deduction, and the wash-sale rule can still apply across accounts.";
@@ -1143,7 +1184,7 @@
       return f; } },
     L_add: { kind: "add", title: "Add in planned tranches.", text: "You would buy at today's price, the thesis is written, and the limits have room.", facts: function (c) {
       var s = c.s, d = c.d, Lm = state.limits;
-      var x = throughOf(d.through, s.ticker), roomStock = Math.max(0, s.maxw * d.base - (x ? x.total * d.base : s.value)), secW = d.sectors[s.sector] || 0, roomSector = Math.max(0, Lm.maxSector / 100 * d.base - secW * d.base);
+      var x = throughOf(d.through, s.ticker), roomStock = Math.max(0, s.maxw * d.base - (x ? x.total * d.base : s.held)), secW = d.sectors[s.sector] || 0, roomSector = Math.max(0, Lm.maxSector / 100 * d.base - secW * d.base);
       var room = s.sector === "Unknown" ? roomStock : Math.min(roomStock, roomSector), sh = s.price ? Math.floor(room / s.price + 1e-9) : 0;
       var f = ["Room under your limits: " + usd(room) + ", about " + sh + " shares at " + usd2(s.price) + " (the tighter of the " + Lm.maxStock + "% per-stock limit" + (x ? ", counting your funds " + throughParts(x) + "," : "") + " and the " + Lm.maxSector + "% " + s.sector + " sector limit)."];
       if (sh > 0) f.push("Split it into 3 tranches of about " + Math.max(1, Math.floor(sh / 3)) + " shares, spaced around known events such as earnings or lock-up dates.");
@@ -1166,7 +1207,7 @@
         var tx = (x.total - s.maxw) * d.base, head = "Per-stock: " + pct(x.total) + " counting your funds " + throughParts(x) + ", against a " + Lm.maxStock + "% limit. ";
         f.push(head + (overStock(funds, Lm.maxStock) ? "Your funds alone hold " + pct(funds) + ", so selling " + s.ticker + " cannot bring it under. Trimming a fund would." :
           "Selling about " + Math.ceil(tx / s.price - 1e-9) + " shares (" + usd(tx) + ") returns it to the limit."));
-      } else if (s.weight > s.maxw) { var ex = s.value - s.maxw * d.base; f.push("Per-stock: " + pct(s.weight) + " against a " + Lm.maxStock + "% limit. Selling about " + Math.ceil(ex / s.price) + " shares (" + usd(ex) + ") returns it to the limit."); }
+      } else if (overStock(s.weight, Lm.maxStock)) { var ex = s.held - s.maxw * d.base; f.push("Per-stock: " + pct(s.weight) + s.parts + " against a " + Lm.maxStock + "% limit. Selling about " + Math.ceil(ex / s.price) + " shares (" + usd(ex) + ") returns it to the limit."); }
       var secW = d.sectors[s.sector] || 0;
       if (s.sector !== "Unknown" && secW > Lm.maxSector / 100) { var sx = (secW - Lm.maxSector / 100) * d.base; f.push(s.sector + " is " + pct(secW) + " against a " + Lm.maxSector + "% limit, so " + usd(sx) + " has to come out of the sector. Take it from the holding with the weakest thesis, not automatically from " + s.ticker + "."); }
       d.pairs.filter(function (p) { return p.a === s.ticker || p.b === s.ticker; }).forEach(function (p) { f.push("Correlation: " + p.a + " and " + p.b + " at " + p.c.toFixed(2) + ", over your " + Lm.maxCorr + " limit. Keep the one with the stronger thesis and size the other down."); });
@@ -1189,7 +1230,7 @@
     var d = derive(), sel = $("pick");
     if (!d.rows.length) { sel.innerHTML = '<option value="">No holdings yet</option>'; state.pick = ""; return; }
     if (state.pick === "" || !d.rows[+state.pick]) state.pick = "0";
-    sel.innerHTML = d.rows.map(function (r, i) { return '<option value="' + i + '"' + (String(i) === String(state.pick) ? " selected" : "") + ">" + esc(r.t || "(blank)") + " · " + pct(r.w) + "</option>"; }).join("");
+    sel.innerHTML = d.rows.map(function (r, i) { return '<option value="' + i + '"' + (String(i) === String(state.pick) ? " selected" : "") + ">" + esc(r.t || "(blank)") + (d.stocks.some(function (s) { return s.rows.length > 1 && s.rows.indexOf(r) >= 0; }) ? r.acct === "ira" ? " (IRA)" : " (taxable)" : "") + " · " + pct(r.w) + "</option>"; }).join("");
   }
   function renderDecide() {
     renderPick();
@@ -1206,7 +1247,7 @@
   function renderStatsPanel(c) {
     var s = c.s, h = c.h, cls = s.pl < 0 ? "neg" : "pos";
     var rows = [["Position value", usd(s.value), ""], ["Cost basis", s.hasCost ? usd(s.basis) : "add your average cost", s.hasCost ? "" : "amb"], ["Gain or loss", s.hasCost ? usd(s.plUsd) + " (" + sgn(s.pl) + ")" : "n/a", s.hasCost ? cls : ""],
-      ["Gain needed to break even", s.price && s.hasCost ? sgn(s.breakeven) : "n/a", s.breakeven > 0 ? "neg" : "pos"], ["Weight in portfolio", pct(s.weight) + " of " + state.limits.maxStock + "% max", s.weight > s.maxw ? "amb" : ""],
+      ["Gain needed to break even", s.price && s.hasCost ? sgn(s.breakeven) : "n/a", s.breakeven > 0 ? "neg" : "pos"], ["Weight in portfolio", pct(s.weight) + " of " + state.limits.maxStock + "% max" + s.parts, overStock(s.weight, state.limits.maxStock) ? "amb" : ""],
       ["Sector", s.sector + (c.d.sectors[s.sector] ? " (" + pct(c.d.sectors[s.sector]) + ")" : ""), ""],
       [h.short ? "Volatility (" + h.n + " days since listing)" : "1y volatility", h.vol != null ? pct(h.vol, 0) : "n/a", ""], ["1y max drawdown", h.maxdd != null ? pct(h.maxdd, 0) : "n/a", h.maxdd != null && -h.maxdd > state.limits.ddBudget / 100 ? "amb" : ""],
       ["Holding period", !s.hp ? "add acquired date" : s.hp.future ? "acquired date is in the future: check it" : s.hp.days + " days" + (s.hp.long ? " (long-term)" : " (short-term, long-term on " + s.hp.on + ")"), s.hp && s.hp.future ? "amb" : ""]];
@@ -1333,8 +1374,8 @@
     var table = '<div class="table-scroll"><table id="wi-lad-table"><thead><tr><th>#</th><th>Side</th><th class="num">Price</th><th class="num">vs today</th><th class="num">Shares</th><th class="num">Cash in (+) or out (−)</th><th class="num">Shares after</th><th class="num">Avg cost after</th><th class="num" data-tip="touch">Chance price touches it within ' + mo + " mo</th></tr></thead><tbody>" + body + "</tbody></table></div>";
     var T = wiTarget(P), newSh = k.sh, newVal = newSh * P;
     var a = afterTrade(c, k.buyCost, (k.bought - k.sold) * P, k.proceeds), B = a.base;
-    var wNew = B ? newVal / B : 0, secOld = d.sectors[s.sector] || 0, secNew = B ? (secOld * d.base + (k.bought - k.sold) * P) / B : 0;
-    var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wNew : (B ? r.w * d.base / B : 0), vol: r.vol }; });
+    var wRow = B ? newVal / B : 0, wNew = wRow + (B ? s.other / B : 0), secOld = d.sectors[s.sector] || 0, secNew = B ? (secOld * d.base + (k.bought - k.sold) * P) / B : 0;
+    var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wRow : (B ? r.w * d.base / B : 0), vol: r.vol }; });
     var pvNew = portVol(items), mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; };
     var unrealNow = newVal - k.basis, unrealTgt = newSh * T - k.basis, advAll = c.h.adv ? (k.bought + k.sold) / c.h.adv : null;
     var rows = [["Shares bought / sold", +k.bought.toFixed(4) + " / " + +k.sold.toFixed(4), ""],
@@ -1345,7 +1386,7 @@
       ["Position value at today's price", usd(s.value) + " → " + usd(newVal), ""],
       ["Remaining position vs cost, at today's price", k.basis ? usd(unrealNow) + " (" + sgn(unrealNow / k.basis) + ")" : "n/a", mk(unrealNow)],
       ["Remaining position vs cost, at your target " + usd2(T), k.basis ? usd(unrealTgt) + " (" + sgn(unrealTgt / k.basis) + ")" : "n/a", mk(unrealTgt)],
-      ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", wNew > L.maxStock / 100 ? "amb" : ""],
+      ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", overStock(wNew, L.maxStock) ? "amb" : ""],
       [s.sector + " sector weight", pct(secOld) + " → " + pct(secNew) + " of " + L.maxSector + "% max", s.sector !== "Unknown" && secNew > L.maxSector / 100 ? "amb" : ""],
       ["Portfolio's typical swing in a year", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (pvNew != null ? pct(pvNew) : "n/a"), pvNew != null && pvNew > L.volBudget / 100 ? "amb" : ""],
       ["All levels vs. a normal day's trading", advAll != null ? pctSmall(advAll) : "n/a (no volume data)", ""]]);
@@ -1398,8 +1439,8 @@
     var T = wiTarget(P), L = state.limits, cost = n * px, cash = +state.cash || 0;
     var newSh = s.shares + n, newBasis = s.basis + cost, newVal = newSh * P;
     var a = afterTrade(c, cost, n * P, 0), B = a.base;
-    var wNew = B ? newVal / B : 0, secOld = d.sectors[s.sector] || 0, secNew = B ? (secOld * d.base + n * P) / B : 0;
-    var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wNew : (B ? r.w * d.base / B : 0), vol: r.vol }; });
+    var wRow = B ? newVal / B : 0, wNew = wRow + (B ? s.other / B : 0), secOld = d.sectors[s.sector] || 0, secNew = B ? (secOld * d.base + n * P) / B : 0;
+    var items = d.rows.map(function (r) { return { t: r.t, w: r.idx === c.h.idx ? wRow : (B ? r.w * d.base / B : 0), vol: r.vol }; });
     var pvNew = portVol(items), mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; };
     var addNow = n * (P - px), addTgt = n * (T - px), posTgt = newSh * T - newBasis;
     var rows = [["Cost of purchase", usd(cost) + (wi.fromCash ? " from cash" : a.onM ? " on margin" : ""), ""]].concat(d.margin.loan > 0 || a.onM ? [["Margin loan", usd(d.margin.loan) + " → " + usd(a.loan), ""]] : []).concat([
@@ -1409,7 +1450,7 @@
       ["Added shares, gain or loss at today's price", usd(addNow), mk(addNow)],
       ["Added shares, gain or loss at your target " + usd2(T), usd(addTgt), mk(addTgt)],
       ["Whole position vs your cost, at target", usd(posTgt) + (newBasis ? " (" + sgn(posTgt / newBasis) + ")" : ""), mk(posTgt)],
-      ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", wNew > L.maxStock / 100 ? "amb" : ""],
+      ["Weight in portfolio", pct(s.weight) + " → " + pct(wNew) + " of " + L.maxStock + "% max", overStock(wNew, L.maxStock) ? "amb" : ""],
       [s.sector + " sector weight", pct(secOld) + " → " + pct(secNew) + " of " + L.maxSector + "% max", s.sector !== "Unknown" && secNew > L.maxSector / 100 ? "amb" : ""],
       ["Portfolio's typical swing in a year", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (pvNew != null ? pct(pvNew) : "n/a"), pvNew != null && pvNew > L.volBudget / 100 ? "amb" : ""],
       ["Added shares vs. a normal day's trading", c.h.adv ? pctSmall(n / c.h.adv) : "n/a (no volume data)", ""]]);
@@ -1513,22 +1554,23 @@
     k.mvT2 = 0; k.rows.forEach(function (x) { if (x.r.acct !== "ira") k.mvT2 += x.v2; });
     k.call = m.loan > 0 && k.mvT2 > 0 && k.mvT2 + cash - m.loan < m.maint / 100 * k.mvT2;
     k.rows.forEach(function (x) { x.w2 = k.base2 ? x.v2 / k.base2 : 0; addSector(k.sectors, x.r.sector, x.w2, x.r.split); k.items.push({ t: x.r.t, w: x.w2, vol: x.r.vol }); });
+    k.items = byTicker(k.items);
     k.pv2 = portVol(k.items, null, pw.sc / 100); k.pvAll = portVol(k.items, null, 1);
     k.ac0 = avgCorr(k.items, 0); k.ac1 = avgCorr(k.items, pw.sc / 100);
     return k;
   }
   function pwSummaryHtml(k) {
     var d = k.d, L = state.limits, mk = function (v) { return v < 0 ? "neg" : v > 0 ? "pos" : ""; }, t0 = d.total, t1 = k.total2, dl = t1 - t0;
-    var top0 = d.rows.reduce(function (a, r) { return r.w > a.w ? r : a; }, { w: 0, t: "" }), top1 = k.rows.reduce(function (a, x) { return x.w2 > a.w ? { w: x.w2, t: x.r.t } : a; }, { w: 0, t: "" });
+    var top0 = d.stocks.reduce(function (a, r) { return r.w > a.w ? r : a; }, { w: 0, t: "" }), top1 = k.items.reduce(function (a, x) { return x.w > a.w ? x : a; }, { w: 0, t: "" });
     var rows = [["Portfolio value", usd(t0) + " → " + usd(t1) + " (" + (t0 ? sgn(t1 / t0 - 1) : "n/a") + ")", mk(dl)],
       ["Change in value", (dl < 0 ? "−" : dl > 0 ? "+" : "") + usd(Math.abs(dl)), mk(dl)]].concat(k.loan > 0 ? [["Equity", usd(d.margin.equity) + " → " + usd(k.equity2) + " (" + (d.margin.equity > 0 ? sgn(k.equity2 / d.margin.equity - 1) : "n/a") + ")", mk(k.equity2 - d.margin.equity)]] : []).concat([
       ["Gain or loss vs your cost (positions with a cost)", k.basis ? usd(k.gain0) + " → " + usd(k.gain1) : "n/a", k.basis ? mk(k.gain1) : ""],
-      ["Largest position", (top0.t || "none") + " " + pct(top0.w) + " → " + (top1.t || "none") + " " + pct(top1.w) + " of " + L.maxStock + "% max", top1.w > L.maxStock / 100 ? "amb" : ""],
+      ["Largest position", (top0.t || "none") + " " + pct(top0.w) + " → " + (top1.t || "none") + " " + pct(top1.w) + " of " + L.maxStock + "% max", overStock(top1.w, L.maxStock) ? "amb" : ""],
       ["Portfolio's typical swing in a year", (d.pv != null ? pct(d.pv) : "n/a") + " → " + (k.pv2 != null ? pct(k.pv2) : "n/a") + " of your " + L.volBudget + "% limit", k.pv2 != null && k.pv2 > L.volBudget / 100 ? "amb" : ""],
       ["How much your stocks move together (average)", (k.ac0 != null ? k.ac0.toFixed(2) : "n/a") + " → " + (k.ac1 != null ? k.ac1.toFixed(2) : "n/a"), ""],
       ["Typical swing if every stock moved in lockstep", k.pvAll != null ? pct(k.pvAll) + " of your " + L.volBudget + "% limit" : "n/a", k.pvAll != null && k.pvAll > L.volBudget / 100 ? "amb" : ""]]);
     var fl = [];
-    stockWarnings(k.rows.map(function (x) { return { t: x.r.t, w: x.w2 }; }), lookThrough(k.rows.map(function (x) { return { t: x.r.t, value: x.v2 }; }), k.base2), L.maxStock, k.loan > 0 && k.equity2 > 0 ? "of your equity" : "of the portfolio").forEach(function (x) { fl.push(x); });
+    stockWarnings(k.items, lookThrough(k.rows.map(function (x) { return { t: x.r.t, value: x.v2 }; }), k.base2), L.maxStock, k.loan > 0 && k.equity2 > 0 ? "of your equity" : "of the portfolio").forEach(function (x) { fl.push(x); });
     Object.keys(k.sectors).forEach(function (sec) { if (sec !== "Unknown" && k.sectors[sec] > L.maxSector / 100) fl.push(["bad", sec + " would be " + pct(k.sectors[sec]) + ", over your " + L.maxSector + "% sector limit."]); });
     if (k.pv2 != null && k.pv2 > L.volBudget / 100) fl.push(["bad", "The portfolio's typical swing would be " + pct(k.pv2) + " a year, over your " + L.volBudget + "% limit."]);
     if (k.call) fl.push(["bad", "Account equity would be " + usd(k.mvT2 + k.cash - k.loan) + ", under your " + d.margin.maint + "% maintenance requirement on " + usd(k.mvT2) + " of taxable holdings: a margin call."]);
@@ -1599,14 +1641,19 @@
     el.innerHTML = html;
   }
   function renderPStats() {
-    var el = $("pstats"), d = derive(), rows = d.rows.filter(function (r) { return r.t; });
+    var el = $("pstats"), d = derive(), rows = d.stocks.filter(function (r) { return r.t; });
+    // Over every account: one row keeps its own price and cost; more add up what was paid.
+    var gain = function (s) {
+      var x = s.rows.filter(function (r) { return r.cost > 0 && r.price; }), paid = x.reduce(function (a, r) { return a + r.sh * r.cost; }, 0);
+      return !x.length ? null : x.length === 1 || !(paid > 0) ? x[0].price / x[0].cost - 1 : x.reduce(function (a, r) { return a + r.sh * r.price; }, 0) / paid - 1;
+    };
     var html = "<h2>Descriptive stats across your positions</h2>";
     if (rows.length < 2) { el.innerHTML = html + '<p class="empty">Add at least two positions to see how they spread.</p>'; return; }
     var lab = rows.map(function (r) { return r.t; }), col = function (fn) { return rows.map(fn); };
     el.innerHTML = html + statsTable([
       { label: "Market value ($)", d: describe(col(function (r) { return r.value; }), lab), f: usd },
       { label: "Weight in portfolio", d: describe(col(function (r) { return r.w; }), lab), f: function (v) { return pct(v); } },
-      { label: "Gain or loss vs cost", d: describe(col(function (r) { return r.cost > 0 && r.price ? r.price / r.cost - 1 : null; }), lab), f: function (v) { return sgn(v, 1); } },
+      { label: "Gain or loss vs cost", d: describe(col(gain), lab), f: function (v) { return sgn(v, 1); } },
       { label: "1y volatility", d: describe(col(function (r) { return r.vol; }), lab), f: function (v) { return pct(v, 0); } },
       { label: "1y max drawdown", d: describe(col(function (r) { return r.maxdd; }), lab), f: function (v) { return pct(v, 0); } },
       { label: "Position % of daily volume", d: describe(col(function (r) { return r.advPct; }), lab), f: pctSmall }],
