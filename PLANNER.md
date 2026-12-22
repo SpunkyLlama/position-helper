@@ -21,7 +21,7 @@ only this file), and CI runs them on every PR.
 | # | Goal | Done when | Status |
 |---|---|---|---|
 | G1 | **Where is my portfolio now?** Value, weights, sectors, correlation, volatility, against the user's limits | Every limit, including per-stock limits inside ETFs, is checked on share of equity | Done: 3d, and one stock in two accounts counts once |
-| G2 | **What is each position for, and is it doing that job?** A role and target per holding, drift from the plan | Roles, targets and drift are shown, and investor lenses compare the portfolio with known styles | Roles and drift done (2a, 2b); lenses are step 7 |
+| G2 | **What is each position for, and is it doing that job?** A role and target per holding, drift from the plan | Roles, targets and drift are shown, and investor lenses compare the portfolio with known styles | Roles and drift done (2a, 2b); lenses built (step 7), rules waiting for the owner |
 | G3 | **What happens if I add or remove shares?** Before and after for any buy, sell or new ticker | Test changes covers every measure, and one position's plans (hold, trim, add, exit) sit side by side | Test changes done (4a, 4b); plans are step 5 |
 | G4 | **Usable by other people**, each with their own data in their own browser | A first-run step asks for limits, maintenance and horizon, and price data works without Python | Not started; Python stays the route for now |
 
@@ -39,7 +39,7 @@ only this file), and CI runs them on every PR.
 | 3c | Typed ETF sector split | G1 | | 2a | Done: #40 |
 | — | Latest close beside a typed price | G1 | | | Done: #39 |
 | **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, #44 |
-| 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | To do |
+| 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | Built; owner edits the rules |
 | 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | To do |
 | 6 | Merging CSV import: update holdings without wiping roles, targets and splits | G4 | medium | 2b | To do |
 | 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | To do |
@@ -73,13 +73,13 @@ only this file), and CI runs them on every PR.
 - [ ] Money moving between accounts is not checked: a taxable buy paid for by an IRA sale is really a withdrawal.
 - [ ] `etf_isins.csv` has no row for ENPH or ANT, so funds holding them count them as other.
 
-### 7: Investor lenses
+### 7: Investor lenses (built, rules waiting for the owner)
 
-- [ ] The owner writes or approves each lens's rules (for example Buffett-style: 5 to 15 holdings, top 5 at 60% or
-      more, no margin).
-- [ ] Red tests: Buffett-style on the drift fixture passes; a margin loan fails it; missing filings give unknown,
-      never pass.
-- [ ] A `LENSES` table, a pass and miss summary on the Portfolio tab, and one row per lens in Test changes.
+- [ ] The owner edits the rules in `docs/lenses.js`. Lines marked "Draft" have numbers Claude picked.
+- [ ] Owner decides: a fund has no company filings, so holding one makes the company rules unknown. Leave funds out of
+      those rules instead?
+- [x] Red tests: `tests/lenses.test.cjs`. Missing filings give unknown, never pass.
+- [x] A `LENSES` table, a pass and miss summary on the Portfolio tab, and one row per lens in Test changes.
 
 ### 5: Compare plans for one position
 

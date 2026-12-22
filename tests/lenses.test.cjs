@@ -182,6 +182,10 @@ async function open(browser, base, holdings, extra, noFil) {
     check("panel: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
 
+    const plain = await open(browser, base, [H("AAPL", 4000), H("MSFT", 6000)], {}, true);
+    check("panel: there on a plain page load, before any file is loaded", (await plain.locator("#lenses details[data-lens]").count()) === 2, "");
+    await plain.context().close();
+
     lensFile = "window.LENSES = [ { id: 'one', rules: [ ";   // a slip while editing
     const broken = await open(browser, base, DRIFT);
     check("a typing slip in lenses.js: the app still works and says so", /lenses\.js/.test(await broken.innerText("#lenses")) && (await broken.locator("#balance .bars").count()) > 0, "");

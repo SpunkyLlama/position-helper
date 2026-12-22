@@ -90,6 +90,14 @@ List buys and sells, typed or pasted as `ticker,side,amount` lines (start the am
 
 The screen uses everyday wording ("typical swing in a year", "how much your holdings move together", "acts like this many equal holdings"); the **Terms used in this app** list gives each technical name in brackets, such as volatility, correlation and effective number of positions.
 
+## Investor lenses (Portfolio tab)
+
+Three styles (Buffett-style quality, Ackman-style concentrated, Burry-style deep value), each a list of rules checked against your portfolio. Every rule is a pass, a miss (naming the holdings behind it) or unknown. Test changes adds one row per lens, so a trade shows whether it moves you toward or away from that style. Lenses compare only: they never change your limits or targets, and they are not advice or a copy of what these investors hold.
+
+- **To edit the rules,** open `docs/lenses.js`. Change a number and the wording on screen follows it; add `on: false,` to turn a rule or a lens off. The top of the file lists every check and the numbers it needs. Then run `node tests/lenses.test.cjs`.
+- **Missing data is never a pass.** A fund has no company filings, so holding one makes the company rules unknown unless another holding misses them.
+- **Company rules** use `out/filings.json`. Price to free cash flow is today's price × diluted shares ÷ the last four quarters' free cash flow after stock pay. It is wrong after a share split until the next filing, and for companies with several share classes at different prices.
+
 ## Caveats
 
 yfinance scrapes Yahoo's endpoints, so it can break or be rate limited without notice. The script downloads in batches of 20 with pauses and retries a failed batch. A ticker that returns nothing is listed in the app's badge as failed.

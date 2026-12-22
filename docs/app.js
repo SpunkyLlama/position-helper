@@ -24,6 +24,7 @@
     drawdown: { t: "Fall from a peak (drawdown)", d: "The fall from a peak to the lowest point after it. Your review point is the largest fall in one stock you accept before reviewing it.", ex: "MSFT fell 37% peak to trough in the last year: past a 35% review point, so it is flagged.", use: "Decide ahead of time which fall makes you re-check the thesis, so the decision is not made in a panic." },
     etfSplit: { t: "ETF sector split", d: "How a fund's money is spread across sectors, typed from the fund's fact sheet. The app spreads the fund's weight over those sectors; any part you leave out stays in the fund's own sector.", ex: "SPY at 20% of the portfolio with 30% in Technology adds 6% to Technology; the other 14% stays in Broad Index.", use: "Type the biggest sectors from the fund's fact sheet, so your sector limits and targets see the tech inside an index fund. Fact sheets change, so check them now and then." },
     through: { t: "Stocks inside your funds (look-through)", d: "A fund's holdings count as yours: a stock's combined weight is what you hold directly plus each fund's weight times the share of that fund in the stock. Your per-stock limit is checked on the combined weight. Load out/etf-holdings.json to see it.", ex: "NVDA at 8%, SPY at 50% with 8% of it in NVDA, and QTUM at 20% with 5% in NVDA: 8% + 4% + 1% = 13.0%, over a 10% limit.", use: "Buying a second fund can be mostly more of what you already own. Fund holdings are a few months old, and only watchlist stocks are counted, so treat the figure as a minimum. Sectors still use the split you typed." },
+    lens: { t: "Investor lens", d: "A set of rules that simplifies a known investor's style, checked against your portfolio. Each rule is a pass, a miss, or unknown when data is missing.", ex: "The Buffett-style lens asks for 5 to 15 holdings. With 7 holdings that rule passes; with a margin loan the no-loan rule is a miss.", use: "Use it to see how your portfolio differs from a style and whether a trade moves you toward or away from it. A miss is a difference, not a mistake." },
     effN: { t: "Acts like N equal holdings (effective number of positions)", d: "How many equal-sized holdings your portfolio behaves like: 1 ÷ the sum of each holding's squared weight. Cash is left out.", ex: "NVDA at 40% and six holdings at 10%: 1 ÷ (0.4² + 6 × 0.1²) = 4.55 of 7. Seven equal holdings would give 7.00.", use: "Well below your number of holdings means one or two positions dominate. Adding small new names barely helps until the big one is trimmed." },
     cluster: { t: "Groups that move together", d: "Holdings linked by a correlation over your \"two stocks count as one bet\" setting, chained: if A moves with B and B with C, all three are one group even when A and C are not linked. A group over your per-stock limit is flagged as one bet.", ex: "AAPL–MSFT at 0.90 and MSFT–NVDA at 0.85 make NVDA + AAPL + MSFT one group at 60.0%, over a 10% limit.", use: "Size a group as one position: buying more of any member adds to the same bet." },
     loan: { t: "Margin loan", d: "Money borrowed from your broker against your holdings (the debit balance). Leave it blank if you do not borrow.", ex: "Buying $100,000 of stock with $50,000 of your own money means a $50,000 loan.", use: "With a loan, the Balance check adds a Margin section and every weight becomes a share of your equity." },
@@ -1132,6 +1133,7 @@
     add("liq", "Largest position vs. a normal day's trading", m0.liq ? m0.liq.t + " " + pctSmall(m0.liq.v) : "n/a", m1.liq ? m1.liq.t + " " + pctSmall(m1.liq.v) : "n/a", m0.liq && m1.liq ? tcMark(m0.liq.v, m1.liq.v, true) : "shown", "short");
     add("limits", "Limits you're over (on a tie, by how far over)", list(m0.lim), list(m1.lim), m0.lim.length !== m1.lim.length ? tcMark(m0.lim.length, m1.lim.length, true) : tcMark(m0.over, m1.over, true), "both");
     add("filings", "Filing warnings among holdings", String(m0.fil), String(m1.fil), tcMark(m0.fil, m1.fil, true), "long");
+    lensesOn().forEach(function (l) { var b = checkLens(l, e0), af = checkLens(l, e1); add("lens:" + l.id, l.name + " rules", lensCount(b), lensCount(af), lensMark(b, af), "both"); });
     add("cash", "Cash", usd(m0.cash), usd(m1.cash), "shown", "both");
     if (e0.margin.loan > 0 || e1.margin.loan > 0) {
       var lv = function (e) { return e.margin.leverage != null ? e.margin.leverage.toFixed(2) + "×" : "n/a"; };
@@ -1155,6 +1157,7 @@
       rows.map(function (r) { return '<tr data-k="' + esc(r.k) + '"' + (r.wt === "fit" ? ' class="tc-fit"' : "") + '><th scope="row"' + (r.tip ? ' data-tip="' + r.tip + '"' : "") + ">" + esc(r.label) + '</th><td class="num before">' + esc(r.b) + '</td><td class="num after">' + esc(r.a) + '</td><td class="mark ' + tcMarkCls(r.mark) + '">' + r.mark + "</td></tr>"; }).join("") + "</tbody></table></div>" +
       '<p class="small-note">The shaded rows are how the change fits your strategy. The rest are ordered for a ' + first + " horizon (" + tcMonths(mo) + "). Each mark compares one measure on its own; weighing them is your call. Sale proceeds repay any margin loan first, then go to cash." + (a.iraCash > 0 && e0.margin.loan > 0 ? " Money from an IRA sale stays in cash: an IRA can't repay the loan." : "") + "</p>" + pos;
   }
+  function bindLenses() { $("lenses").addEventListener("toggle", function (e) { var id = e.target.getAttribute && e.target.getAttribute("data-lens"); if (id) lensOpen[id] = e.target.open; }, true); }
   function bindChanges() {
     var el = $("tchanges"); if (!el) return;
     var onEdit = function (e) {
@@ -1199,6 +1202,115 @@
       showTab("portfolio"); renderChanges(); $("tchanges").scrollIntoView({ block: "start" });
     });
     renderChanges();
+  }
+
+  /* ============ investor lenses (step 7) ============
+     The rules are in lenses.js, which the owner edits. Here is how each kind of rule is checked. needs: the numbers it
+     must have. label: its wording. all: a check of the whole portfolio, returning { ok, txt }. each: a check of one
+     holding, returning { ok, txt } or null when there is no data for it. Contract: tests/lenses.test.cjs. */
+  function lensVals(co, f) { return co ? co.quarters.map(f) : []; }
+  function lensSum4(co, k) { var v = lensVals(co, function (q) { return q[k]; }).slice(-4); return v.length === 4 && v.every(function (x) { return x != null; }) ? v[0] + v[1] + v[2] + v[3] : null; }
+  function lensLast(co) { return co && co.quarters.length ? co.quarters[co.quarters.length - 1] : null; }
+  /* Points the worst quarter fell below the company's own average. Needs two years of quarters. */
+  function lensMargin(k) {
+    return function (r, s, co) {
+      var v = lensVals(co, function (q) { return q.m ? q.m[k] : null; }).filter(function (x) { return x != null; });
+      if (v.length < 8) return null;
+      var low = (v.reduce(function (a, x) { return a + x; }, 0) / v.length - Math.min.apply(null, v)) * 100;
+      return { ok: low <= r.max + 1e-9, txt: low.toFixed(1) + " points" };
+    };
+  }
+  var LENS_CHECKS = {
+    holdings: { needs: ["min", "max"], label: function (r) { return r.min + " to " + r.max + " holdings"; },
+      all: function (r, e, x) { return { ok: x.length >= r.min && x.length <= r.max, txt: x.length + (x.length === 1 ? " holding" : " holdings") }; } },
+    topShare: { needs: ["n", "min"], label: function (r) { return "Largest " + r.n + " are " + r.min + "% or more of what you hold"; },
+      all: function (r, e, x) { var w = x.map(function (s) { return s.value; }).sort(function (a, b) { return b - a; }).slice(0, r.n).reduce(function (a, v) { return a + v; }, 0) / e.invested; return { ok: w >= r.min / 100 - 1e-9, txt: pct(w) }; } },
+    cash: { needs: ["min"], label: function (r) { return "Cash is " + r.min + "% or more of the portfolio"; },
+      all: function (r, e) { var w = (e.total - e.invested) / e.total; return { ok: w >= r.min / 100 - 1e-9, txt: pct(w) }; } },
+    noMargin: { needs: [], label: function () { return "No margin loan"; },
+      all: function (r, e) { return { ok: !(e.margin.loan > 0), txt: e.margin.loan > 0 ? usd(e.margin.loan) + " loan" : "no loan" }; } },
+    turnover: { needs: [], label: function () { return "Low turnover"; }, all: function () { return { txt: "The app does not record past trades." }; } },
+    weightRange: { needs: ["min", "max"], label: function (r) { return "Each holding is " + r.min + "% to " + r.max + "%"; },
+      each: function (r, s) { return { ok: s.w >= r.min / 100 - 1e-9 && s.w <= r.max / 100 + 1e-9, txt: pct(s.w) }; } },
+    heldYears: { needs: ["min"], label: function (r) { return "Each holding held " + r.min + " years or more"; },
+      each: function (r, s) {   // the oldest row counts; a row with no usable date could be older, so it can't be a miss
+        var hp = s.rows.map(function (x) { return holdPeriod(x.acq); }), known = hp.filter(function (h) { return h && !h.future; });
+        var y = known.length ? Math.max.apply(null, known.map(function (h) { return h.days; })) / 365.25 : 0, ok = y >= r.min;
+        return ok || known.length === hp.length ? { ok: ok, txt: y.toFixed(1) + " years" } : null;
+      } },
+    fcf: { needs: [], label: function () { return "Free cash flow after stock pay is positive (12 months)"; },
+      each: function (r, s, co) { var f = lensSum4(co, "fcfAfterSbc"); return f == null ? null : { ok: f > 0, txt: money(f) }; } },
+    fcfSteady: { needs: ["min", "of"], label: function (r) { return "Free cash flow after stock pay was positive in " + r.min + " of the last " + r.of + " quarters"; },
+      each: function (r, s, co) {
+        var v = lensVals(co, function (q) { return q.fcfAfterSbc; }).slice(-r.of);
+        if (v.length < r.of || v.some(function (x) { return x == null; })) return null;
+        var n = v.filter(function (x) { return x > 0; }).length; return { ok: n >= r.min, txt: n + " of " + r.of };
+      } },
+    grossMargin: { needs: ["max"], label: function (r) { return "Gross margin never fell more than " + r.max + " points below its average (up to 3 years)"; }, each: lensMargin("gm") },
+    opMargin: { needs: ["max"], label: function (r) { return "Operating margin never fell more than " + r.max + " points below its average (up to 3 years)"; }, each: lensMargin("opMargin") },
+    shares: { needs: ["max"], label: function (r) { return "Share count up no more than " + r.max + "% in a year"; },
+      each: function (r, s, co) { var q = lensLast(co), v = q && q.m ? q.m.dilutionYoY : null; return v == null ? null : { ok: v <= r.max / 100 + 1e-9, txt: sgn(v) }; } },
+    interestCover: { needs: ["min"], label: function (r) { return "Operating income covers interest " + r.min + " times or more"; },
+      each: function (r, s, co) { var q = lensLast(co), v = q && q.m ? q.m.interestCover : null; return v == null ? null : { ok: v >= r.min, txt: v.toFixed(1) + "×" }; } },
+    debtYears: { needs: ["max"], label: function (r) { return "Debt less cash is " + r.max + " years of free cash flow or less"; },
+      each: function (r, s, co) {
+        var q = lensLast(co), f = lensSum4(co, "fcfAfterSbc");
+        if (!q || q.debt == null || q.cash == null) return null;
+        var net = q.debt - q.cash;
+        if (net <= 0) return { ok: true, txt: "more cash than debt" };
+        return f == null ? null : f <= 0 ? { ok: false, txt: "no free cash flow to repay it" } : { ok: net / f <= r.max, txt: (net / f).toFixed(1) + " years" };
+      } },
+    priceFcf: { needs: ["max"], label: function (r) { return "Price is " + r.max + " times free cash flow or less"; },
+      each: function (r, s, co) {
+        var q = lensLast(co), f = lensSum4(co, "fcfAfterSbc"), P = s.rows[0].price;
+        if (f == null || !(q.dilutedShares > 0) || !(P > 0)) return null;
+        if (f <= 0) return { ok: false, txt: "negative free cash flow" };
+        var v = P * q.dilutedShares / f; return { ok: v <= r.max, txt: v.toFixed(1) + "×" };
+      } },
+    belowHigh: { needs: ["min"], label: function (r) { return "Price is " + r.min + "% or more below its 1-year high"; },
+      each: function (r, s) { var d = DATA && DATA.tickers[s.t]; return !d || d.ddHigh == null ? null : { ok: -d.ddHigh >= r.min / 100 - 1e-9, txt: pct(-d.ddHigh) }; } }
+  };
+  function lensRule(r, e, held) {
+    var C = Object.prototype.hasOwnProperty.call(LENS_CHECKS, r.check) ? LENS_CHECKS[r.check] : null, out = { check: r.check, label: String(r.check), why: r.why || "", status: "unknown", detail: "" };
+    if (!C) { out.detail = "The app has no check with this name. See the list at the top of lenses.js."; return out; }
+    var gone = C.needs.filter(function (k) { return typeof r[k] !== "number" || !isFinite(r[k]); });
+    if (gone.length) { out.detail = "This rule needs a number for " + gone.join(" and ") + " in lenses.js."; return out; }
+    out.label = C.label(r);
+    if (!held.length) { out.detail = "No holdings yet."; return out; }
+    if (C.all) { var a = C.all(r, e, held); out.status = a.ok == null ? "unknown" : a.ok ? "pass" : "miss"; out.detail = a.txt; return out; }
+    var miss = [], none = [];
+    held.forEach(function (s) { var v = C.each(r, s, companyFor(s.t)); if (!v) none.push(s.t); else if (!v.ok) miss.push(s.t + " " + v.txt); });
+    out.status = miss.length ? "miss" : none.length ? "unknown" : "pass";
+    out.detail = miss.join(", ") + (none.length ? (miss.length ? ". " : "") + "No data for " + none.join(", ") : "") || (held.length === 1 ? "your 1 holding" : "all " + held.length + " holdings");
+    return out;
+  }
+  function checkLens(lens, e) {
+    var held = e.stocks.filter(function (s) { return s.t && s.value > 0; });
+    var out = { id: lens.id, name: lens.name, pass: 0, miss: 0, unknown: 0, rules: (lens.rules || []).filter(function (r) { return r.on !== false; }).map(function (r) { return lensRule(r, e, held); }) };
+    out.rules.forEach(function (r) { out[r.status]++; });
+    return out;
+  }
+  function lensesOn() { return (Array.isArray(window.LENSES) ? window.LENSES : []).filter(function (l) { return l && l.on !== false; }); }
+  function lensCount(x) { return x.pass + " pass, " + x.miss + " miss, " + x.unknown + " unknown"; }
+  /* Toward or away from a style. When a rule goes in or out of unknown there is nothing fair to compare. */
+  function lensMark(b, a) {
+    if (b.unknown !== a.unknown) return "unknown";
+    if (a.pass !== b.pass) return a.pass > b.pass ? "better" : "worse";
+    return a.rules.every(function (r, i) { return r.status === b.rules[i].status; }) ? "same" : "shown";
+  }
+  var lensOpen = {};
+  function renderLenses() {
+    var el = $("lenses"), ls = lensesOn(), h = '<h2 data-tip="lens">Investor lenses</h2>';
+    if (!Array.isArray(window.LENSES)) { el.innerHTML = h + '<p class="empty">The rules in lenses.js did not load. If you just edited that file, look for a missing comma, quote or bracket.</p>'; return; }
+    if (!ls.length) { el.innerHTML = h + '<p class="empty">Every lens is switched off in lenses.js.</p>'; return; }
+    var d = derive();
+    el.innerHTML = h + '<p class="small-note" style="margin:6px 0 12px">How your portfolio compares with known investing styles, rule by rule. The rules are simplified versions of each style, with numbers you can edit in docs/lenses.js. They are not advice, and not what these investors hold or would do. Lenses never change your limits or targets.' + (FIL && !FIL.sample ? "" : " Rules about companies need your own out/filings.json, from scripts/fetch_filings.py.") + "</p>" +
+      ls.map(function (l) {
+        var x = checkLens(l, d);
+        return '<details class="lens" data-lens="' + esc(l.id) + '"' + (lensOpen[l.id] ? " open" : "") + "><summary><strong>" + esc(l.name) + "</strong> <span class=\"lens-n\">" + lensCount(x) + '</span></summary><p class="small-note">' + esc(l.about) + '</p><div class="table-scroll"><table><thead><tr><th>Rule</th><th>Result</th><th>Your portfolio</th></tr></thead><tbody>' +
+          x.rules.map(function (r) { return '<tr><th scope="row">' + esc(r.label) + '<span class="sub">' + esc(r.why) + '</span></th><td class="mark ' + (r.status === "pass" ? "pos" : r.status === "miss" ? "neg" : "amb") + '">' + r.status + "</td><td>" + esc(r.detail) + "</td></tr>"; }).join("") +
+          '</tbody></table></div><p class="small-note"><strong>What the app can\'t see:</strong> ' + esc(l.cannotSee) + "</p></details>";
+      }).join("");
   }
 
   /* ============ decide tab: the tree ============ */
@@ -1915,7 +2027,7 @@
 
   /* ============ wiring ============ */
   function renderAll(skipHoldings) {
-    renderBalance(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
+    renderBalance(); renderLenses(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
@@ -1977,13 +2089,13 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
-  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod };
+  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens };
   loadState();
   bindLimits();
   bindStrategy(); bindSplits();
   Promise.all([loadData(), loadFilings(), loadEtf()]).then(function () {
-    bindTips(); bindChanges();
-    renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderPStats(); renderPWhatIf();
+    bindTips(); bindChanges(); bindLenses();
+    renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
   });
 })();
