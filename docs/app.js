@@ -482,6 +482,15 @@
     s.rows.forEach(function (r) { if (r.acct === "ira") ira += r.w; else tx += r.w; });
     return tx > 0 && ira > 0 ? " (" + pct(tx) + " taxable + " + pct(ira) + " IRA)" : "";
   }
+  /* For a taxable sale: the same stock's shares in an IRA, from one of evaluate()'s stocks. "" when there are none. */
+  function iraAlso(s) {
+    var x = s ? s.rows.filter(function (r) { return r.acct === "ira" && r.sh > 0; }) : [];
+    if (!x.length) return "";
+    var n = x.reduce(function (a, r) { return a + r.sh; }, 0), one = n === 1;
+    var g = x.every(function (r) { return r.cost > 0; }) ? x.reduce(function (a, r) { return a + r.value - r.sh * r.cost; }, 0) : 0;
+    return "You also hold " + +n.toFixed(4) + (one ? " share" : " shares") + " in your IRA" + (Math.abs(g) >= 0.5 ? (g > 0 ? ", up " : ", down ") + usd(Math.abs(g)) : "") + ". " +
+      (one ? "It is not part of this sale, and selling it" : "They are not part of this sale, and selling them") + " there would not be taxed.";
+  }
   function evaluate(p) {
     var L = Object.assign({}, DEFAULT_LIMITS, p.limits), rows = [], invested = 0;
     (p.holdings || []).forEach(function (h, idx) {
@@ -1021,10 +1030,11 @@
     return { days: dd(acq, today), on: on, left: Math.max(0, dd(today, on)), long: today >= on, future: acq > today };
   }
   /* One tax line per account sold, each with that row's own cost and date. */
-  function tcTaxHtml(t, a) {
+  function tcTaxHtml(t, a, e0) {
     var by = {}, ix = rowsOf(state.holdings, t);
     a.trades.forEach(function (x) { if (x.t !== t || x.side !== "sell" || !state.holdings[x.row]) return; var b = by[x.row] = by[x.row] || { n: 0, R: 0 }; b.n += x.n; b.R += x.n * x.px; });
-    return Object.keys(by).map(function (k) { return by[k].n > 0 ? tcTaxLine(t, by[k].n, by[k].R, state.holdings[k], ix.length > 1 ? ", " + rowPlace(state.holdings, +k, ix) : "") : ""; }).join("");
+    var ira = function (k) { return state.holdings[k].acct === "ira"; }, ks = Object.keys(by), also = ks.length && !ks.some(ira) ? iraAlso(stockOf(e0, t)) : "";
+    return ks.map(function (k) { return by[k].n > 0 ? tcTaxLine(t, by[k].n, by[k].R, state.holdings[k], ix.length > 1 ? ", " + rowPlace(state.holdings, +k, ix) : "") : ""; }).join("") + (also ? '<p class="small-note tc-tax-ira">' + esc(also) + "</p>" : "");
   }
   function tcTaxLine(t, n, R, h0, place) {
     var f = [], hp = holdPeriod(h0.acq);
@@ -1061,7 +1071,7 @@
       ["range", "Likely position range at " + tcMonths(mo) + " (about 2 in 3 chance)", rng(sh0), rng(sh1), "shown"],
       ["chance", "Chance it ends above average cost: 1 month, 6 months, 1 year", chTxt(sh0, c0), chTxt(sh1, c1), vol != null && sh0 > 0 && sh1 > 0 ? tcMark(chance(c0, mo), chance(c1, mo), false) : "shown"]];
     var h = '<div class="tc-pos" data-t="' + esc(t) + '"><h3 style="margin-top:18px">' + esc(t) + " at " + usd2(P) + "</h3>" +
-      (r.short && vol != null ? '<p class="small-note">' + esc(t) + "'s figures use " + pct(vol, 0) + " volatility from " + r.n + " days since listing, so treat them as rough.</p>" : "") + tcTaxHtml(t, a) +
+      (r.short && vol != null ? '<p class="small-note">' + esc(t) + "'s figures use " + pct(vol, 0) + " volatility from " + r.n + " days since listing, so treat them as rough.</p>" : "") + tcTaxHtml(t, a, e0) +
       '<div class="table-scroll"><table class="tc-pos-table"><thead><tr><th>' + esc(t) + '</th><th class="num">As held</th><th class="num">After the change</th><th>Mark</th></tr></thead><tbody>' +
       rows.map(function (x) { return '<tr data-k="' + x[0] + '"><th scope="row">' + esc(x[1]) + '</th><td class="num before">' + esc(x[2]) + '</td><td class="num after">' + esc(x[3]) + '</td><td class="mark ' + tcMarkCls(x[4]) + '">' + x[4] + "</td></tr>"; }).join("") + "</tbody></table></div>";
     if (vol == null) return h + '<p class="small-note">' + esc(t) + " is not in your price data, so there are no scenarios. Add it to watchlist.local.csv and run fetch_data.py.</p></div>";
@@ -1226,7 +1236,7 @@
     var L = state.limits, hp = holdPeriod(h.acq), days = hp && !hp.future ? hp.days : null;
     var st = d.stocks.filter(function (x) { return x.rows.indexOf(h) >= 0; })[0];
     // weight and held are the whole stock, over every account; shares, cost, value and gain are this row's.
-    return { d: d, h: h, s: { ticker: h.t, held: st.value, other: st.value - h.value, parts: acctParts(st), shares: h.sh, cost: h.cost, price: h.price || h.cost, value: h.value, basis: h.sh * h.cost, plUsd: h.value - h.sh * h.cost,
+    return { d: d, h: h, s: { ticker: h.t, held: st.value, other: st.value - h.value, parts: acctParts(st), iraAlso: h.acct === "ira" ? "" : iraAlso(st), shares: h.sh, cost: h.cost, price: h.price || h.cost, value: h.value, basis: h.sh * h.cost, plUsd: h.value - h.sh * h.cost,
       pl: h.sh * h.cost ? (h.value - h.sh * h.cost) / (h.sh * h.cost) : 0, weight: st.w, maxw: L.maxStock / 100, days: days, hp: hp, hasCost: h.cost > 0, taxable: h.acct !== "ira", port: d.base, sector: h.sector, breakeven: (h.price || h.cost) ? h.cost / (h.price || h.cost) - 1 : 0 } };
   }
   function taxLoss(s) {
@@ -1243,7 +1253,7 @@
     else if (!hp.long) f.push("Held " + hp.days + " days: this would be taxed as a short-term gain. It turns long-term on " + hp.on + ".");
     return f;
   }
-  function exitTax(s) { return s.pl < 0 ? [taxLoss(s)] : s.pl > 0 ? taxGain(s) : []; }
+  function exitTax(s) { return (s.pl < 0 ? [taxLoss(s)] : s.pl > 0 ? taxGain(s) : []).concat(s.iraAlso ? [s.iraAlso] : []); }
 
   function ruleLines(c) {
     return evalRules(c.h.rules, companyFor(c.h.t)).filter(function (e) { return e.status === "tripped"; }).map(function (e) { return "Your own rule has tripped: " + e.label + " (latest " + fmtM(e.latest, e.def) + ")."; });
