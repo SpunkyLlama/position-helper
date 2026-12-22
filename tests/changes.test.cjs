@@ -5,7 +5,8 @@
      window.PositionHelper.applyChanges(holdings, cash, margin, changes) returns
        { holdings, cash, margin, notes: [{ lvl: "info" | "warn" | "bad", msg }] }
      and never changes its inputs.
-     A change is { t, side: "buy" | "sell", shares | dollars, px?, funding?, from? }.
+     A change is { t, side: "buy" | "sell", shares | dollars, px?, funding?, from?, row?, fromRow? }.
+       row and fromRow pick a holding when a ticker is held in several rows: see tests/pickaccount.test.cjs.
        Price: px when typed (> 0); else the holding's typed price, the bundle's last close, then its cost (the
        same order evaluate() values it with). A buy of a ticker with no price at all is skipped with a "bad" note.
        dollars buys or sells dollars / price shares.
@@ -17,7 +18,7 @@
          "swap"           sells the holding named in `from` to pay; a shortfall is reported as new money.
          "margin"         the cost is added to the margin loan.
      Sells: cut to the shares held (reported); a position sold to 0 is removed; the proceeds repay any margin
-       loan first, and the rest goes to cash. Selling a ticker you don't hold is skipped with a note.
+       loan first, and the rest goes to cash (all of it for an IRA holding). Selling a ticker you don't hold is skipped with a note.
      Changes apply in order. */
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path");

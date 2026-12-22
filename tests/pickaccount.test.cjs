@@ -142,7 +142,7 @@ const pos = (page, k) => page.$$eval('.tc-pos tr[data-k="' + k + '"] td', (x) =>
     check("a stock in one row: no Account list", (await page.locator(".tc-acct").count()) === 0, "");
     await set(page, { t: "AAPL", amt: 50 });
     check("Account list: both accounts, nothing chosen", (await labels(row(page).locator(".tc-acct"))).join("|") === "choose|Taxable · 30 shares at $100.00|IRA · 30 shares at $150.00" && (await row(page).locator(".tc-acct").inputValue()) === "", (await labels(row(page).locator(".tc-acct"))).join("|"));
-    check("Account list: has a label", (await page.getByLabel("Account", { exact: true }).count()) === 1, "");
+    check("Account list: has a label", (await row(page).getByLabel("Account", { exact: true }).count()) === 1, "");
     check("typing the ticker keeps the cursor in the box", await (async () => { await row(page).locator(".tc-t").focus(); await page.keyboard.press("End"); await page.keyboard.press("Backspace"); await page.keyboard.type("L"); return (await row(page).locator(".tc-t").inputValue()) === "AAPL" && (await page.locator(".tc-acct").count()) === 1; })(), "");
     check("no pick: the note asks", /AAPL is in 2 accounts\. Pick which one to use\./.test(await notes(page)), await notes(page));
     check("no pick: the portfolio is unchanged", (await total("cash")).join() === "$0,$0,shown", (await total("cash")).join());
