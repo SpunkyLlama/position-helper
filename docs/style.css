@@ -176,3 +176,17 @@ select[data-f="role"] { min-width: 132px; }
 .lens tbody th .sub { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
 .lens td:last-child { white-space: normal; }
 .lens .table-scroll + .small-note { margin-top: 10px; }
+
+/* Compare plans (step 5) */
+.pl-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; } .pl-bar .field { flex: 0 1 260px; }
+#pl-table { min-width: 720px; table-layout: fixed; } #pl-table thead th:first-child { width: 24%; }
+#pl-table thead th { vertical-align: top; white-space: normal; text-transform: none; letter-spacing: 0; }
+#pl-table tbody th { white-space: normal; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
+#pl-table th:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+#pl-table td { white-space: normal; vertical-align: top; }
+.pl-name { display: block; font: 700 14px var(--f-body); color: var(--ink); margin-bottom: 4px; }
+#pl-table thead label, .pl-msg { display: block; font: 400 12px/1.4 var(--f-body); color: var(--muted); }
+#pl-table thead input { text-align: right; margin: 2px 0 4px; }
+.pl-mark { display: block; font: 600 12px var(--f-body); }
+#pl-notes:empty { display: none; } #pl-notes { margin-top: 10px; }
+@media (max-width: 560px) { #pl-table { min-width: 620px; } #pl-table thead th:first-child { width: 120px; } #pl-table tbody th { font-size: 12px; } }

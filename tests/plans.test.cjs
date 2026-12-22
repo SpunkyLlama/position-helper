@@ -96,7 +96,7 @@ const slide = (page, id, v) => page.$eval(id, (e, v) => { e.value = v; e.dispatc
     eq("tax", await row(page, "tax"), "none | gain $5,000, long-term |  | gain $8,000, long-term");
     eq("cash", await row(page, "cash"), "$0 | $25,000 |  | $40,000");
     eq("shares", await row(page, "shares"), "400 at $80.00 | 150 at $80.00 |  | none");
-    eq("holdings outside target", await row(page, "targetsOff"), "1: NVDA | none |  | 1: NVDA");
+    eq("holdings outside target: once sold, NVDA has none", await row(page, "targetsOff"), "1: NVDA | none |  | none");
     eq("limits: exit clears both, trim leaves Technology", await row(page, "limits"), "2: NVDA, Technology | 1: Technology |  | none");
     // NVDA's volatility is in the demo bundle; 1.28155 sigma either side at one year, no assumed return.
     const vol = await page.evaluate(async () => (await (await fetch("data/demo.json")).json()).tickers.NVDA.vol);
@@ -238,6 +238,8 @@ const slide = (page, id, v) => page.$eval(id, (e, v) => { e.value = v; e.dispatc
     eq("typing into Add works with no room", (await row(page, "w:NVDA")).split(" | ")[2], "42.9%");
     eq("... and it is marked worse", (await marks(page, "w:NVDA")).split(" | ")[2], "worse");
     eq("nothing is saved", await saved(), before);
+    await page.fill("#pl-exit", "100");
+    eq("a typed exit no longer claims to be every share", await msg(page, "exit"), "Your number.");
     await page.click("#pl-reset");
     eq("reset", [await box(page, "trim"), await box(page, "add"), await box(page, "exit")].join(), "250,,400");
     await page.fill("#pl-trim", "5"); await page.selectOption("#pl-fund", "cash");

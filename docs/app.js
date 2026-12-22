@@ -996,14 +996,14 @@
   }
   function tcMark(b, a, lowerBetter) { if (b == null || a == null) return "unknown"; if (Math.abs(a - b) < 1e-9) return "same"; return (a < b) === lowerBetter ? "better" : "worse"; }
   function tcMarkCls(k) { return k === "better" ? "pos" : k === "worse" ? "neg" : k === "unknown" ? "amb" : ""; }
-  function tcMeasures(e, p, mo) {
+  function tcMeasures(e, p, mo, dr) {
     var L = state.limits, m = { e: e }, rows = e.stocks.filter(function (r) { return r.value > 0; });
     m.largest = rows.reduce(function (a, r) { return r.w > a.w ? r : a; }, { w: 0, t: "none" });
     m.avgCorr = avgCorr(rows.map(function (r) { return { t: r.t, w: r.w, vol: r.vol }; }), 0); m.maxPair = null;
     for (var i = 0; i < rows.length; i++) for (var j = i + 1; j < rows.length; j++) { var c = rho(rows[i].t, rows[j].t); if (c != null && (!m.maxPair || c > m.maxPair.c)) m.maxPair = { c: c, a: rows[i].t, b: rows[j].t }; }
     m.noVol = rows.filter(function (r) { return r.vol == null; }).map(function (r) { return r.t; });
     m.start = e.margin.loan > 0 && e.margin.equity > 0 ? e.margin.equity : e.total;
-    if (e.pv != null && !m.noVol.length) { var a = wiAt(m.start, e.pv, mo / 12, 1, 100, tc.dr); m.lo = a.lo; m.hi = a.hi; }
+    if (e.pv != null && !m.noVol.length) { var a = wiAt(m.start, e.pv, mo / 12, 1, 100, dr); m.lo = a.lo; m.hi = a.hi; }
     m.M = pw.mkt ? pw.mkt / 100 : -0.1;
     m.mktChg = rows.reduce(function (s, r) { var b = r.hasData ? pwBeta(r.t) : null; return s + r.value * (b == null ? 1 : b) * m.M; }, 0);
     m.dd = rows.filter(function (r) { return r.maxdd != null && -r.maxdd > L.ddBudget / 100; }).map(function (r) { return r.t; });
@@ -1044,14 +1044,17 @@
     var ira = function (k) { return state.holdings[k].acct === "ira"; }, ks = Object.keys(by), also = ks.length && !ks.some(ira) ? iraAlso(stockOf(e0, t)) : "";
     return ks.map(function (k) { return by[k].n > 0 ? tcTaxLine(t, by[k].n, by[k].R, state.holdings[k], ix.length > 1 ? ", " + rowPlace(state.holdings, +k, ix) : "") : ""; }).join("") + (also ? '<p class="small-note tc-tax-ira">' + esc(also) + "</p>" : "");
   }
+  /* Selling n shares of holding h0 for R dollars: { ira, gain (null with no cost), hp }. */
+  function saleTax(n, R, h0) { return { ira: h0.acct === "ira", gain: +h0.cost > 0 ? R - n * +h0.cost : null, hp: holdPeriod(h0.acq) }; }
+  function washSale(t) { return "Wash-sale rule: no " + t + " shares or options within 30 days before or after the sale, IRA included."; }
   function tcTaxLine(t, n, R, h0, place) {
-    var f = [], hp = holdPeriod(h0.acq);
-    if (h0.acct === "ira") f.push("In an IRA or 401k, this sale is not taxed in the account.");
+    var f = [], x = saleTax(n, R, h0), hp = x.hp;
+    if (x.ira) f.push("In an IRA or 401k, this sale is not taxed in the account.");
     else {
-      if (!(+h0.cost > 0)) f.push("Add your average cost on the Portfolio tab to see the gain or loss.");
+      if (x.gain == null) f.push("Add your average cost on the Portfolio tab to see the gain or loss.");
       else {
-        var g = R - n * +h0.cost, loss = g < 0;
-        f.push(loss ? "This sale realises a loss of " + usd(-g) + " against your average cost. It offsets capital gains plus up to $3,000 of ordinary income a year. Wash-sale rule: no " + t + " shares or options within 30 days before or after the sale, IRA included."
+        var g = x.gain, loss = g < 0;
+        f.push(loss ? "This sale realises a loss of " + usd(-g) + " against your average cost. It offsets capital gains plus up to $3,000 of ordinary income a year. " + washSale(t)
           : "This sale realises a gain of " + usd(g) + " against your average cost.");
       }
       if (!hp) f.push("Add the acquired date on the Portfolio tab to see whether it is short-term or long-term.");
@@ -1061,6 +1064,18 @@
         "Held under a year, so it is short-term and taxed as ordinary income. It turns long-term on " + hp.on + ", in " + hp.left + " day" + (hp.left === 1 ? "" : "s") + "; long-term rates are usually much lower.");
     }
     return '<p class="small-note tc-tax"><strong>Tax' + esc(place) + ':</strong> ' + esc(f.join(" ")) + " Uses one average cost and the acquired date; your broker's lots may differ.</p>";
+  }
+  /* Best, OK and Worst price in mo months: [key, name, what it means, price]. */
+  function scenarios(P, vol, mo, dr) {
+    var w = wiAt(P, vol, mo / 12, Z10, 100, dr);
+    return [["best", "Best", "1 in 10 outcomes is better", w.hi], ["ok", "OK", "the middle, at your assumed return", w.mid], ["worst", "Worst", "1 in 10 outcomes is worse", w.lo]];
+  }
+  /* A stock over every row: all its shares, at their average cost (0, unknown, if any row's is). */
+  function wholeOf(H, t) {
+    var x = rowsOf(H, t).map(function (i) { return H[i]; }), sh = 0, paid = 0;
+    if (x.length < 2) return x[0];
+    x.forEach(function (h) { sh += +h.sh; paid += +h.sh * (+h.cost || 0); });
+    return { sh: sh, cost: x.every(function (h) { return +h.cost > 0; }) ? paid / sh : 0 };
   }
   function tcPosHtml(t, a, e0, e1, h0, h1, mo) {
     var r = e1.rows.filter(function (x) { return x.t === t; })[0] || e0.rows.filter(function (x) { return x.t === t; })[0];
@@ -1083,8 +1098,7 @@
       '<div class="table-scroll"><table class="tc-pos-table"><thead><tr><th>' + esc(t) + '</th><th class="num">As held</th><th class="num">After the change</th><th>Mark</th></tr></thead><tbody>' +
       rows.map(function (x) { return '<tr data-k="' + x[0] + '"><th scope="row">' + esc(x[1]) + '</th><td class="num before">' + esc(x[2]) + '</td><td class="num after">' + esc(x[3]) + '</td><td class="mark ' + tcMarkCls(x[4]) + '">' + x[4] + "</td></tr>"; }).join("") + "</tbody></table></div>";
     if (vol == null) return h + '<p class="small-note">' + esc(t) + " is not in your price data, so there are no scenarios. Add it to watchlist.local.csv and run fetch_data.py.</p></div>";
-    var tt = mo / 12, sd = vol * Math.sqrt(tt), m = mu * tt, basis0 = sh0 * c0;
-    var sc = [["best", "Best", "1 in 10 outcomes is better", P * Math.exp(m + Z10 * sd)], ["ok", "OK", "the middle, at your assumed return", P * Math.exp(m)], ["worst", "Worst", "1 in 10 outcomes is worse", P * Math.exp(m - Z10 * sd)]];
+    var basis0 = sh0 * c0, sc = scenarios(P, vol, mo, tc.dr);
     if (r.maxdd != null) sc.push(["stress", "Stress", "today's price less the past year's largest fall, " + pct(-r.maxdd, 0), P * (1 + r.maxdd)]);
     var cl = function (v) { return v < -0.5 ? "neg" : v > 0.5 ? "pos" : ""; };
     return h + '<h4 style="margin-top:12px"><span data-tip="scenarios">' + esc(t) + " in " + tcMonths(mo) + '</span>: as held, and after the change</h4><div class="table-scroll"><table class="tc-scen"><thead><tr><th>Scenario</th><th class="num">Price</th><th class="num">As held: vs cost</th><th class="num">After the change: vs cost</th><th class="num">What the change adds</th></tr></thead><tbody>' +
@@ -1093,19 +1107,16 @@
         return '<tr data-k="' + x[0] + '"><th scope="row">' + x[1] + '<span class="sub">' + esc(x[2]) + '</span></th><td class="num px">' + usd2(X) + '</td><td class="num hold ' + cl(hold) + '">' + usd(hold) + '</td><td class="num after ' + cl(after) + '">' + usd(after) + '</td><td class="num adds ' + cl(add) + '">' + usd(add) + "</td></tr>";
       }).join("") + '</tbody></table></div><p class="small-note">Gains and losses are against your cost, and "after" includes any gain the change realises. Best and Worst are 1.28σ either side of the middle on ' + (r.short ? "this short window's" : "the past year's") + " volatility, with your assumed return. Real falls can be larger, which is what Stress is for. Not a forecast. Taxes and trading costs are not included.</p></div>";
   }
-  function tcUpdate() {
-    var out = $("tc-out"); if (!out) return;
-    var ch = tcChanges(), L = state.limits;
-    if (!ch.length) { out.innerHTML = '<p class="empty">Add a ticker and an amount to see the portfolio before and after.</p>'; return; }
-    var p0 = { holdings: state.holdings, cash: state.cash, margin: state.margin, limits: L, strategy: state.strategy };
-    var a = applyChanges(state.holdings, state.cash, state.margin, ch);
-    var p1 = { holdings: a.holdings, cash: a.cash, margin: a.margin, limits: L, strategy: state.strategy, iraCash: a.iraCash };
-    var e0 = evaluate(p0), e1 = evaluate(p1), mo = tc.mo, m0 = tcMeasures(e0, p0, mo), m1 = tcMeasures(e1, p1, mo), rows = [];
+  /* The before and after table's rows, for Test changes and for each plan in Compare plans, so the two can't disagree:
+     [{ k: key, label, b: before, a: after, mark, wt: which horizon it matters to, tip }]. p0 and p1 are the portfolios, ts the
+     tickers changed, and all every evaluate() result shown side by side, so each plan gets the same optional rows. */
+  function tcRows(p0, p1, e0, e1, ts, mo, dr, all) {
+    var L = state.limits, m0 = tcMeasures(e0, p0, mo, dr), m1 = tcMeasures(e1, p1, mo, dr), rows = [];
     var add = function (k, label, b, af, mark, wt, tip) { rows.push({ k: k, label: label, b: b, a: af, mark: mark, wt: wt, tip: tip }); };
     var list = function (xs) { return xs.length ? xs.length + ": " + xs.join(", ") : "none"; };
     // Strategy fit, always first.
     add("effN", "Acts like this many equal holdings", e0.effN != null ? e0.effN.toFixed(2) : "n/a", e1.effN != null ? e1.effN.toFixed(2) : "n/a", tcMark(e0.effN, e1.effN, false), "fit", "effN");
-    var anySec = Object.keys(e0.sectorDrift).length > 0, anyTgt = e0.rows.concat(e1.rows).some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; });
+    var anySec = Object.keys(e0.sectorDrift).length > 0, anyTgt = all.some(function (e) { return e.rows.some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; }); });
     add("sectorsOff", "Sectors outside their target", anySec ? list(m0.secOff) : "no sector targets", anySec ? list(m1.secOff) : "no sector targets", anySec ? tcMark(m0.secOff.length, m1.secOff.length, true) : "shown", "fit", "target");
     add("targetsOff", "Holdings outside their target", anyTgt ? list(m0.tgtOff) : "no holding targets", anyTgt ? list(m1.tgtOff) : "no holding targets", anyTgt ? tcMark(m0.tgtOff.length, m1.tgtOff.length, true) : "shown", "fit", "target");
     var cg = function (m) { return list(m.clus.map(function (c) { return c.ts.join("+") + " " + pct(c.w); })); };
@@ -1114,25 +1125,25 @@
     add("total", "Portfolio total", usd(e0.total), usd(e1.total), "shown", "both");
     add("largest", "Largest position (limit " + L.maxStock + "%)", m0.largest.t + " " + pct(m0.largest.w), m1.largest.t + " " + pct(m1.largest.w), tcMark(m0.largest.w, m1.largest.w, true), "long", "maxStock");
     var lim = L.maxStock / 100, seen = {};
-    ch.forEach(function (c) {
-      if (seen[c.t]) return; seen[c.t] = 1;
-      var w0 = (stockOf(e0, c.t) || { w: 0 }).w, w1 = (stockOf(e1, c.t) || { w: 0 }).w;
-      add("w:" + c.t, c.t + " weight (limit " + L.maxStock + "%)", pct(w0), pct(w1), w1 > lim && w1 > w0 + 1e-9 ? "worse" : w0 > lim && w1 < w0 - 1e-9 ? "better" : "shown", "long");
+    ts.forEach(function (t) {
+      if (seen[t]) return; seen[t] = 1;
+      var w0 = (stockOf(e0, t) || { w: 0 }).w, w1 = (stockOf(e1, t) || { w: 0 }).w;
+      add("w:" + t, t + " weight (limit " + L.maxStock + "%)", pct(w0), pct(w1), w1 > lim && w1 > w0 + 1e-9 ? "worse" : w0 > lim && w1 < w0 - 1e-9 ? "better" : "shown", "long");
     });
     // Stocks inside funds, before or after: the largest of them, then each changed ticker, direct and through funds added.
-    var ths = {}; e0.through.concat(e1.through).forEach(function (x) { ths[x.t] = 1; });
-    var all = function (e, t) { var x = throughOf(e.through, t); return x ? x.total : (stockOf(e, t) || { w: 0 }).w; };
-    var topTh = function (e) { return Object.keys(ths).reduce(function (b, t) { var w = all(e, t); return w > b.w ? { t: t, w: w } : b; }, { t: "none", w: 0 }); };
+    var ths = {}; all.forEach(function (e) { e.through.forEach(function (x) { ths[x.t] = 1; }); });
+    var counted = function (e, t) { var x = throughOf(e.through, t); return x ? x.total : (stockOf(e, t) || { w: 0 }).w; };
+    var topTh = function (e) { return Object.keys(ths).reduce(function (b, t) { var w = counted(e, t); return w > b.w ? { t: t, w: w } : b; }, { t: "none", w: 0 }); };
     if (Object.keys(ths).length) {
       var t0 = topTh(e0), t1 = topTh(e1);
       add("through", "Largest stock inside your funds, all counted (limit " + L.maxStock + "%)", t0.t + " " + pct(t0.w), t1.t + " " + pct(t1.w), tcMark(t0.w, t1.w, true), "long", "through");
       Object.keys(seen).forEach(function (t) {
         if (!ths[t]) return;
-        var b = all(e0, t), af = all(e1, t);
+        var b = counted(e0, t), af = counted(e1, t);
         add("through:" + t, t + " counting your funds (limit " + L.maxStock + "%)", pct(b), pct(af), overStock(af, L.maxStock) && af > b + 1e-9 ? "worse" : overStock(b, L.maxStock) && af < b - 1e-9 ? "better" : "shown", "long");
       });
     }
-    var secs = {}; Object.keys(e0.sectors).concat(Object.keys(e1.sectors)).forEach(function (s) { secs[s] = 1; });
+    var secs = {}; all.forEach(function (e) { Object.keys(e.sectors).forEach(function (s) { secs[s] = 1; }); });
     Object.keys(secs).sort(function (x, y) { return (e1.sectors[y] || 0) - (e1.sectors[x] || 0); }).forEach(function (s) {
       var b = e0.sectors[s] || 0, af = e1.sectors[s] || 0, near = s !== "Unknown" && Math.max(b, af) >= 0.8 * L.maxSector / 100;
       add("s:" + s, s + " (limit " + L.maxSector + "%)", pct(b), pct(af), near ? tcMark(b, af, true) : "shown", "long");
@@ -1150,9 +1161,9 @@
     add("liq", "Largest position vs. a normal day's trading", m0.liq ? m0.liq.t + " " + pctSmall(m0.liq.v) : "n/a", m1.liq ? m1.liq.t + " " + pctSmall(m1.liq.v) : "n/a", m0.liq && m1.liq ? tcMark(m0.liq.v, m1.liq.v, true) : "shown", "short");
     add("limits", "Limits you're over (on a tie, by how far over)", list(m0.lim), list(m1.lim), m0.lim.length !== m1.lim.length ? tcMark(m0.lim.length, m1.lim.length, true) : tcMark(m0.over, m1.over, true), "both");
     add("filings", "Filing warnings among holdings", String(m0.fil), String(m1.fil), tcMark(m0.fil, m1.fil, true), "long");
-    lensesOn().forEach(function (l) { var b = checkLens(l, e0), af = checkLens(l, e1), f = b.co && (b.funds.length || af.funds.length), t = function (x) { return lensCount(x) + (f ? ", " + pct(x.checked) + " checked" : ""); }; add("lens:" + l.id, l.name + " rules", t(b), t(af), lensMark(b, af), "both"); });
+    lensesOn().forEach(function (l) { var b = checkLens(l, e0), af = checkLens(l, e1), f = b.co && all.some(function (e) { return checkLens(l, e).funds.length; }), t = function (x) { return lensCount(x) + (f ? ", " + pct(x.checked) + " checked" : ""); }; add("lens:" + l.id, l.name + " rules", t(b), t(af), lensMark(b, af), "both"); });
     add("cash", "Cash", usd(m0.cash), usd(m1.cash), "shown", "both");
-    if (e0.margin.loan > 0 || e1.margin.loan > 0) {
+    if (all.some(function (e) { return e.margin.loan > 0; })) {
       var lv = function (e) { return e.margin.leverage != null ? e.margin.leverage.toFixed(2) + "×" : "n/a"; };
       var dc = function (e) { return e.margin.dropToCall == null ? "none" : pct(e.margin.dropToCall); }, dv = function (e) { return e.margin.dropToCall == null ? 1 : e.margin.dropToCall; };
       add("equity", "Equity", usd(e0.margin.equity), usd(e1.margin.equity), "shown", "both", "equity");
@@ -1162,13 +1173,18 @@
     var first = mo <= 6 ? "short" : "long", rank = function (w) { return w === "fit" ? 0 : w === first ? 1 : w === "both" ? 2 : 3; };
     rows.forEach(function (r, i) { r.i = i; });
     rows.sort(function (x, y) { return rank(x.wt) - rank(y.wt) || x.i - y.i; });
-    var pos = "", done = {}, find = function (H, t) {   // the whole stock: every row's shares, at their average cost (unknown if any row's is)
-      var x = rowsOf(H, t).map(function (i) { return H[i]; }), sh = 0, paid = 0;
-      if (x.length < 2) return x[0];
-      x.forEach(function (h) { sh += +h.sh; paid += +h.sh * (+h.cost || 0); });
-      return { sh: sh, cost: x.every(function (h) { return +h.cost > 0; }) ? paid / sh : 0 };
-    };
-    ch.forEach(function (c) { if (done[c.t]) return; done[c.t] = 1; pos += tcPosHtml(c.t, a, e0, e1, find(state.holdings, c.t), find(a.holdings, c.t), mo); });
+    return rows;
+  }
+  function tcUpdate() {
+    var out = $("tc-out"); if (!out) return;
+    var ch = tcChanges(), L = state.limits;
+    if (!ch.length) { out.innerHTML = '<p class="empty">Add a ticker and an amount to see the portfolio before and after.</p>'; return; }
+    var p0 = { holdings: state.holdings, cash: state.cash, margin: state.margin, limits: L, strategy: state.strategy };
+    var a = applyChanges(state.holdings, state.cash, state.margin, ch);
+    var p1 = { holdings: a.holdings, cash: a.cash, margin: a.margin, limits: L, strategy: state.strategy, iraCash: a.iraCash };
+    var e0 = evaluate(p0), e1 = evaluate(p1), mo = tc.mo, rows = tcRows(p0, p1, e0, e1, ch.map(function (c) { return c.t; }), mo, tc.dr, [e0, e1]);
+    var first = mo <= 6 ? "short" : "long", pos = "", done = {};
+    ch.forEach(function (c) { if (done[c.t]) return; done[c.t] = 1; pos += tcPosHtml(c.t, a, e0, e1, wholeOf(state.holdings, c.t), wholeOf(a.holdings, c.t), mo); });
     out.innerHTML = '<ul class="flags" id="tc-notes">' + a.notes.map(function (n) { return '<li class="' + (n.lvl === "bad" ? "bad" : "warn") + '">' + esc(n.msg) + "</li>"; }).join("") + "</ul>" +
       '<div class="table-scroll"><table id="tc-table"><thead><tr><th>Measure</th><th class="num">Before</th><th class="num">After</th><th>Mark</th></tr></thead><tbody>' +
       rows.map(function (r) { return '<tr data-k="' + esc(r.k) + '"' + (r.wt === "fit" ? ' class="tc-fit"' : "") + '><th scope="row"' + (r.tip ? ' data-tip="' + r.tip + '"' : "") + ">" + esc(r.label) + '</th><td class="num before">' + esc(r.b) + '</td><td class="num after">' + esc(r.a) + '</td><td class="mark ' + tcMarkCls(r.mark) + '">' + r.mark + "</td></tr>"; }).join("") + "</tbody></table></div>" +
@@ -1371,9 +1387,14 @@
     return { d: d, h: h, s: { ticker: h.t, held: st.value, other: st.value - h.value, parts: acctParts(st), iraAlso: h.acct === "ira" ? "" : iraAlso(st), shares: h.sh, cost: h.cost, price: h.price || h.cost, value: h.value, basis: h.sh * h.cost, plUsd: h.value - h.sh * h.cost,
       pl: h.sh * h.cost ? (h.value - h.sh * h.cost) / (h.sh * h.cost) : 0, weight: st.w, maxw: L.maxStock / 100, days: days, hp: hp, hasCost: h.cost > 0, taxable: h.acct !== "ira", port: d.base, sector: h.sector, breakeven: (h.price || h.cost) ? h.cost / (h.price || h.cost) - 1 : 0 } };
   }
+  /* Dollars that can be added before the per-stock limit (counting funds) or the sector limit is reached. */
+  function roomFor(c) {
+    var s = c.s, d = c.d, x = throughOf(d.through, s.ticker), stock = Math.max(0, s.maxw * d.base - (x ? x.total * d.base : s.held));
+    return s.sector === "Unknown" ? stock : Math.min(stock, Math.max(0, state.limits.maxSector / 100 * d.base - (d.sectors[s.sector] || 0) * d.base));
+  }
   function taxLoss(s) {
     if (!s.taxable) return "In an IRA or 401k a loss gives no tax deduction, and the wash-sale rule can still apply across accounts.";
-    return "Selling realizes a loss of " + usd(-s.plUsd) + ". It offsets capital gains plus up to $3,000 of ordinary income a year. Wash-sale rule: no " + s.ticker + " shares or options within 30 days before or after the sale, IRA included.";
+    return "Selling realizes a loss of " + usd(-s.plUsd) + ". It offsets capital gains plus up to $3,000 of ordinary income a year. " + washSale(s.ticker);
   }
   function taxGain(s) {
     if (!s.taxable) return ["In an IRA or 401k, selling a gain is not taxed in the account."];
@@ -1404,8 +1425,7 @@
       return f; } },
     L_add: { kind: "add", title: "Add in planned tranches.", text: "You would buy at today's price, the thesis is written, and the limits have room.", facts: function (c) {
       var s = c.s, d = c.d, Lm = state.limits;
-      var x = throughOf(d.through, s.ticker), roomStock = Math.max(0, s.maxw * d.base - (x ? x.total * d.base : s.held)), secW = d.sectors[s.sector] || 0, roomSector = Math.max(0, Lm.maxSector / 100 * d.base - secW * d.base);
-      var room = s.sector === "Unknown" ? roomStock : Math.min(roomStock, roomSector), sh = s.price ? Math.floor(room / s.price + 1e-9) : 0;
+      var x = throughOf(d.through, s.ticker), room = roomFor(c), sh = s.price ? Math.floor(room / s.price + 1e-9) : 0;
       var f = ["Room under your limits: " + usd(room) + ", about " + sh + " shares at " + usd2(s.price) + " (the tighter of the " + Lm.maxStock + "% per-stock limit" + (x ? ", counting your funds " + throughParts(x) + "," : "") + " and the " + Lm.maxSector + "% " + s.sector + " sector limit)."];
       if (sh > 0) f.push("Split it into 3 tranches of about " + Math.max(1, Math.floor(sh / 3)) + " shares, spaced around known events such as earnings or lock-up dates.");
       if (s.pl < 0 && s.shares > 0 && sh > 0) {
@@ -1455,14 +1475,14 @@
   function renderDecide() {
     renderPick();
     var c = ctxFor(), walk = $("walk");
-    if (!c) { walk.innerHTML = '<p class="empty">Add a holding on the Portfolio tab first.</p>'; $("stats").innerHTML = ""; $("chart").innerHTML = ""; $("autoflags").innerHTML = ""; $("whatif-panel").innerHTML = ""; $("dstats-panel").innerHTML = ""; return; }
+    if (!c) { walk.innerHTML = '<p class="empty">Add a holding on the Portfolio tab first.</p>'; $("stats").innerHTML = ""; $("chart").innerHTML = ""; $("autoflags").innerHTML = ""; $("plans-panel").innerHTML = ""; $("whatif-panel").innerHTML = ""; $("dstats-panel").innerHTML = ""; return; }
     var mine = c.d.flags.filter(function (x) { return (x.k !== "filing") && (x.t === c.s.ticker || x.t2 === c.s.ticker || (x.ts && x.ts.indexOf(c.s.ticker) >= 0) || ((x.k === "sector" || x.k === "drift") && x.s && x.s === c.s.sector) || x.k === "vol" || x.k === "margin"); });
     var hasRule = mine.some(function (x) { return x.k === "rule"; }), hasBal = mine.some(function (x) { return x.k !== "rule" && x.k !== "dd" && x.k !== "nodata" && !isTargetFlag(x); });
     $("autoflags").innerHTML = mine.length ? '<ul class="flags" style="margin-top:12px">' + mine.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + '</ul><div class="row-actions" style="margin-top:10px">' +
       (hasRule ? '<button class="btn ghost small" type="button" id="go-thesis">Start from the thesis branch</button>' : "") + (hasBal ? '<button class="btn ghost small" type="button" id="go-balance">Start from the balance branch</button>' : "") + "</div>" : "";
     var gb = $("go-balance"); if (gb) gb.addEventListener("click", function () { path = [{ q: T.start.q, a: "A balance limit is breached", from: "start" }]; current = "balance"; renderWalk(); });
     var gt = $("go-thesis"); if (gt) gt.addEventListener("click", function () { path = [{ q: T.start.q, a: "A thesis metric broke", from: "start" }]; current = "thesis_broke"; renderWalk(); });
-    renderStatsPanel(c); renderWhatIf(c); renderWalk(); renderChart(c); renderDStats(c); renderRules(c); renderFilings(c);
+    renderStatsPanel(c); renderPlans(c); renderWhatIf(c); renderWalk(); renderChart(c); renderDStats(c); renderRules(c); renderFilings(c);
   }
   function renderStatsPanel(c) {
     var s = c.s, h = c.h, cls = s.pl < 0 ? "neg" : "pos";
@@ -1722,10 +1742,10 @@
     var on = function (id, ev, fn) { $(id).addEventListener(ev, function () { fn($(id)); updateWhatIf(); }); };
     on("wi-chg", "input", function (e) { wi.tgt = P * (1 + +e.value / 100); $("wi-tgt").value = wi.tgt.toFixed(2); });
     on("wi-tgt", "input", function (e) { var v = parseFloat(e.value); wi.tgt = v > 0 ? v : null; $("wi-chg").value = Math.round((wiTarget(P) / P - 1) * 100); });
-    on("wi-mo", "input", function (e) { wi.months = +e.value; });
+    on("wi-mo", "input", function (e) { wi.months = +e.value; updatePlans(); });
     on("wi-z", "input", function (e) { wi.z = +e.value; });
     on("wi-vm", "input", function (e) { wi.vm = +e.value; });
-    on("wi-dr", "input", function (e) { wi.dr = +e.value; });
+    on("wi-dr", "input", function (e) { wi.dr = +e.value; updatePlans(); });
     on("wi-add", "input", function (e) { wi.addSh = e.value; });
     on("wi-px", "input", function (e) { wi.addPx = e.value; });
     /* Pay from cash and Borrow on margin are two ways to pay, so ticking one unticks the other. */
@@ -1738,6 +1758,106 @@
     ladIn.addEventListener("click", function (e) { if (e.target.classList.contains("lad-del") && wi.ladder.length > 1) { wi.ladder.splice(+e.target.closest(".lad-row").getAttribute("data-i"), 1); rebuild(); } });
     $("wi-lad-add").addEventListener("click", function () { if (wi.ladder.length < 8) { wi.ladder.push({ side: "buy", px: "", sh: "" }); rebuild(); } });
     updateWhatIf();
+  }
+
+  /* ============ compare plans (step 5) ============ */
+  /* Hold, trim, add and exit for the picked holding, each run through applyChanges() and evaluate(). amt[k] is null while
+     the starting amount is in use, else what was typed. Nothing here is saved. */
+  var PLANS = [["hold", "Hold"], ["trim", "Trim"], ["add", "Add"], ["exit", "Exit"]];
+  var pl = { key: "", amt: {}, fund: "new", all: false };
+  function shTxt(n) { return String(+n.toFixed(4)); }
+  /* The starting amounts: { trim, add, exit }, each { n: shares, or null for none, msg }. */
+  function planStarts(c) {
+    var s = c.s, d = c.d, L = state.limits, P = s.price, x = throughOf(d.through, s.ticker), st = stockOf(d, s.ticker), out = {};
+    var his = st.rows.map(function (r) { return r.tgt.hi; }).filter(function (v) { return v != null; }), hi = his.length ? Math.min.apply(null, his) : null;
+    // Dollars over each cap. The limit counts shares held through funds; a target is for the shares held directly.
+    var cap = { over: (x ? x.total * d.base : s.held) - s.maxw * d.base, name: L.maxStock + "% per-stock limit" + (x ? ", counting your funds" : "") };
+    if (hi != null && s.held - hi / 100 * d.base > cap.over) cap = { over: s.held - hi / 100 * d.base, name: hi + "% target" };
+    var need = Math.ceil(cap.over / P - 1e-6);
+    if (!(s.shares > 0)) out.trim = out.exit = { n: null, msg: "You hold no shares to sell." };
+    else {
+      out.trim = need < 1 ? { n: null, msg: "Already within your " + (hi != null ? hi + "% target and " : "") + L.maxStock + "% per-stock limit. Type a number to test a sale." }
+        : { n: Math.min(need, s.shares), msg: need > s.shares + 1e-9 ? "All you hold here, and still over your " + cap.name + "." : "Down to your " + cap.name + "." };
+      var ix = rowsOf(state.holdings, s.ticker), rest = ix.filter(function (i) { return i !== c.h.idx; }), n = rest.reduce(function (a, i) { return a + +state.holdings[i].sh; }, 0);
+      out.exit = { n: s.shares, msg: n > 0 && ix.length > 1 ? "All in your " + rowPlace(state.holdings, c.h.idx, ix) + ". " + shTxt(n) + " more stay in " + (rest.length === 1 ? "your " + rowPlace(state.holdings, rest[0], ix) : rest.length + " other rows") + "." : "Every share you hold." };
+    }
+    var room = Math.min(roomFor(c), hi != null ? Math.max(0, hi / 100 * d.base - s.held) : Infinity), sh = Math.floor(room / P + 1e-6);
+    out.add = sh < 1 ? { n: null, msg: "No room under your limits" + (hi != null ? " and target" : "") + ". Type a number to test a buy." } : { n: Math.max(1, Math.floor(sh / 3)), msg: "A third of the room you have, " + shTxt(sh) + (sh === 1 ? " share." : " shares.") };
+    return out;
+  }
+  function planTax(c, k, n) {
+    if (k === "hold" || !(n > 0)) return "none";
+    if (k === "add") return pl.fund === "prorata" ? "none here; tax on the other sales is not worked out" : "none";
+    var x = saleTax(n, n * c.s.price, state.holdings[c.h.idx]), g = x.gain;
+    if (x.ira) return "not taxed in an IRA";
+    return (g == null ? "add your average cost" : Math.abs(g) < 0.5 ? "no gain or loss" : (g > 0 ? "gain " : "loss ") + usd(Math.abs(g))) +
+      (!x.hp ? ", no acquired date" : x.hp.future ? ", acquired date is in the future" : x.hp.long ? ", long-term" : ", short-term until " + x.hp.on);
+  }
+  function renderPlans(c) {
+    var el = $("plans-panel"), s = c.s, key = c.h.idx + ":" + s.ticker;
+    if (pl.key !== key) { pl.key = key; pl.amt = {}; pl.fund = "new"; }
+    if (!(s.price > 0)) { el.innerHTML = '<h2>Compare plans</h2><p class="empty">No price or cost for ' + esc(s.ticker || "this holding") + " yet, so there is nothing to compare.</p>"; return; }
+    if (!s.taxable && pl.fund === "margin") pl.fund = "new";
+    var funds = [["new", "New money"], ["cash", "Cash in the portfolio"], ["prorata", "Sell the rest pro rata"]].concat(s.taxable ? [["margin", "Borrow on margin"]] : []);
+    el.innerHTML = '<h2>Compare plans</h2><p class="small-note" style="margin:6px 0 12px">Four things you could do with ' + esc(s.ticker) + " at " + usd2(s.price) + ", side by side. Change any share count. Nothing here is saved or placed.</p>" +
+      '<div class="pl-bar"><div class="field"><label for="pl-fund">Pay for the add with</label><select id="pl-fund">' + funds.map(function (f) { return '<option value="' + f[0] + '"' + (f[0] === pl.fund ? " selected" : "") + ">" + f[1] + "</option>"; }).join("") + '</select></div>' +
+      '<button class="btn ghost small" id="pl-reset" type="button">Reset the amounts</button></div>' +
+      '<div class="table-scroll"><table id="pl-table"><thead><tr><th scope="col">Measure</th>' + PLANS.map(function (p) {
+        return '<th scope="col" class="num"><span class="pl-name">' + p[1] + "</span>" + (p[0] === "hold" ? '<span class="pl-msg">No trade</span>' : '<label for="pl-' + p[0] + '">' + (p[0] === "add" ? "Buy" : "Sell") + ' shares</label><input id="pl-' + p[0] + '" type="number" min="0" step="any"><span class="pl-msg" id="pl-msg-' + p[0] + '"></span>') + "</th>";
+      }).join("") + '</tr></thead><tbody></tbody></table></div><ul class="flags" id="pl-notes" aria-live="polite"></ul>' +
+      '<div class="row-actions tight" style="margin-top:10px"><button class="btn ghost small" id="pl-all" type="button" aria-controls="pl-table"></button></div><p class="small-note" id="pl-foot" style="margin-top:10px"></p>';
+    ["trim", "add", "exit"].forEach(function (k) { $("pl-" + k).addEventListener("input", function (e) { pl.amt[k] = e.target.value; updatePlans(); }); });
+    $("pl-fund").addEventListener("change", function (e) { pl.fund = e.target.value; updatePlans(); });
+    $("pl-reset").addEventListener("click", function () { pl.amt = {}; updatePlans(); });
+    $("pl-all").addEventListener("click", function () { pl.all = !pl.all; updatePlans(); });
+    updatePlans();
+  }
+  function updatePlans() {
+    var c = ctxFor(); if (!c || !$("pl-table")) return;
+    var s = c.s, t = s.ticker, P = s.price, mo = wi.months, dr = wi.dr, starts = planStarts(c), notes = [], H0 = state.holdings;
+    var p0 = { holdings: H0, cash: state.cash, margin: state.margin, limits: state.limits, strategy: state.strategy }, w0 = wholeOf(H0, t);
+    var cols = PLANS.map(function (p) {
+      var k = p[0], o = { k: k, n: 0, p: p0, e: c.d, w: w0, on: k === "hold", R: 0, B: 0 };
+      if (k === "hold") return o;
+      var typed = pl.amt[k] != null, el = $("pl-" + k), n = typed ? +pl.amt[k] : starts[k].n;
+      if (!typed) el.value = n == null ? "" : shTxt(n);
+      $("pl-msg-" + k).textContent = typed ? "Your number." : starts[k].msg;
+      if (!(n > 0)) return o;
+      var a = applyChanges(H0, state.cash, state.margin, [{ t: t, side: k === "add" ? "buy" : "sell", shares: n, row: c.h.idx, funding: pl.fund }]);
+      a.notes.forEach(function (x) { notes.push([x.lvl, p[1] + ": " + x.msg]); });
+      if (!a.trades.length) return o;
+      a.trades.forEach(function (x) { o.n += x.n; if (x.side === "buy") o.B += x.n * x.px; else o.R += x.n * x.px; });
+      o.on = true; o.p = { holdings: a.holdings, cash: a.cash, margin: a.margin, limits: state.limits, strategy: state.strategy, iraCash: a.iraCash };
+      o.e = evaluate(o.p); o.w = wholeOf(a.holdings, t) || { sh: 0, cost: 0 };
+      if (k !== "add") { var x = saleTax(o.n, o.R, H0[c.h.idx]); if (!x.ira && x.gain < -0.5) notes.push(["warn", p[1] + ": this sells at a loss. " + washSale(t)]); }
+      return o;
+    });
+    var all = cols.map(function (o) { return o.e; }), rows = [], by = {};
+    // Hold is compared with itself, which gives its own figures; the marks in the other columns are against it.
+    cols.forEach(function (o) {
+      if (!o.on) return;
+      tcRows(p0, o.p, c.d, o.e, [t], mo, dr, all).forEach(function (r) { var x = by[r.k]; if (!x) rows.push(x = by[r.k] = { k: r.k, label: r.label, tip: r.tip, c: {} }); x.c[o.k] = [r.a, o.k === "hold" ? "" : r.mark]; });
+    });
+    var own = function (k, label, f, tip) { var x = by[k] = { k: k, label: label, tip: tip, c: {} }; cols.forEach(function (o) { if (o.on) x.c[o.k] = f(o); }); };
+    var noCost = +w0.sh > 0 && !(+w0.cost > 0), gain = function (o, X) { return +o.w.sh * X - +w0.sh * +w0.cost - o.B + o.R; };
+    own("shares", "Shares and average cost", function (o) { return [+o.w.sh > 0 ? shTxt(+o.w.sh) + (noCost || !(+o.w.cost > 0) ? ", cost unknown" : " at " + usd2(+o.w.cost)) : "none", ""]; });
+    own("tax", "Gain or loss for tax", function (o) { return [planTax(c, o.k, o.n), ""]; });
+    scenarios(P, c.h.vol || 0, mo, dr).forEach(function (x) {
+      own(x[0], x[1] + " in " + tcMonths(mo) + ", against your cost", function (o) { var v = gain(o, x[3]); return c.h.vol == null || noCost ? ["n/a", ""] : [usd(v), o.k === "hold" ? "" : Math.abs(v - gain(cols[0], x[3])) < 0.005 ? "same" : tcMark(gain(cols[0], x[3]), v, false)]; }, "scenarios");
+    });
+    var split = stockOf(c.d, t).rows[0].split, sec = split ? split.parts.slice().sort(function (a, b) { return b[1] - a[1]; })[0][0] : s.sector;
+    var lead = ["shares", "tax", "cash", "w:" + t, "through:" + t, "s:" + sec, "effN", "targetsOff", "limits", "vol", "best", "ok", "worst"].filter(function (k) { return by[k]; });
+    var line = function (r, more) {
+      return '<tr data-k="' + esc(r.k) + '"' + (more ? ' class="pl-more"' + (pl.all ? "" : " hidden") : "") + '><th scope="row"' + (r.tip ? ' data-tip="' + r.tip + '"' : "") + ">" + esc(r.label) + "</th>" + PLANS.map(function (p) {
+        var v = r.c[p[0]], m = v ? v[1] : "";
+        return '<td class="num" data-p="' + p[0] + '" data-mark="' + m + '">' + (v ? '<span class="pl-v">' + esc(v[0]) + "</span>" + (m === "better" || m === "worse" || m === "unknown" ? '<span class="pl-mark ' + tcMarkCls(m) + '">' + m + "</span>" : "") : "") + "</td>";
+      }).join("") + "</tr>";
+    };
+    $("pl-table").tBodies[0].innerHTML = lead.map(function (k) { return line(by[k]); }).join("") + rows.filter(function (r) { return lead.indexOf(r.k) < 0; }).map(function (r) { return line(r, true); }).join("");
+    $("pl-notes").innerHTML = notes.map(function (n) { return '<li class="' + (n[0] === "bad" ? "bad" : "warn") + '">' + esc(n[1]) + "</li>"; }).join("");
+    $("pl-all").textContent = pl.all ? "Show fewer measures" : "Show every measure"; $("pl-all").setAttribute("aria-expanded", pl.all ? "true" : "false");
+    $("pl-foot").textContent = "Each mark compares one figure with Hold; no mark means no better or worse. Weighing them is your call. Best and Worst are the 1 in 10 outcomes on " + (c.h.short ? "the " + c.h.n + " days since listing" : "the past year's volatility") +
+      ", not a forecast, and include any gain or loss from the sale. The horizon (" + tcMonths(mo) + ") and assumed return (" + (dr > 0 ? "+" : "") + dr + "% a year) are the What if sliders below. Taxes owed and trading costs are not included." + (c.h.vol == null ? " " + t + " is not in your price data, so it has no scenarios." : noCost ? " Add your average cost on the Portfolio tab to see the scenarios." : "");
   }
 
   /* ============ portfolio-wide what-if ============ */
