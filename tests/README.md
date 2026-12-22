@@ -182,3 +182,11 @@ node tests/pickaccount.test.cjs
 ```
 
 When a stock is held in several rows, a change in Test changes needs you to pick the account, and is left out until you do. The suite checks the engine (`applyChanges` with `row` and `fromRow`), the Account and Holding to sell lists, one tax line per account sold, that a pro-rata buy never sells the same stock in another account, and that money from an IRA sale never repays the margin loan.
+
+## Investor lenses
+
+```
+node tests/lenses.test.cjs
+```
+
+Checks every kind of lens rule by hand on made-up filings, that missing data is never a pass, the Portfolio tab's summary and the rows in Test changes. The engine checks use their own rules, so changing a number in `docs/lenses.js` never breaks them. A separate section checks that `docs/lenses.js` itself is well formed: each rule is one the app knows, has its numbers, and has a reason.
