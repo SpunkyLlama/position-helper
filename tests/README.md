@@ -158,3 +158,11 @@ python tests/fetch_etf_holdings.test.py
 ```
 
 Standard library, no network. It reads two real SEC files, trimmed: `nport-sample-spy.xml` (SPY's NPORT-P for 2026-09-30, cut from 504 holdings to 11, signer's name removed) and `nport-sample.hdr.sgml` (the header of one NPORT-P from a trust that files for many funds). It checks that `scripts/fetch_etf_holdings.py` parses the filing, matches holdings to watchlist tickers through `etf_isins.csv` (ISIN, because N-PORT has no tickers; CUSIP is blank for Linde and Medtronic, LEI is missing for Chevron, and names confuse Honeywell International with Honeywell Aerospace), sums Alphabet's two share classes under GOOGL, groups the rest as other, reads the fund's series ID from a filing header, and writes the bundle offline. The app's use of the bundle (overlap, per-stock limit on the combined weight) is part 2.
+
+## Stocks inside your funds (step 3d, part 2)
+
+```
+node tests/lookthrough.test.cjs
+```
+
+Loads a small made-up `etf-holdings.json` with round numbers (NVDA 8% direct + 4% via SPY + 1% via QTUM = 13%) and checks that every tab counts funds in the per-stock limit the same way: the Balance panel, Test changes, Decide (room, trim, both what-ifs), the Portfolio what-if and the Screen notes. It also checks that sectors, volatility and effective N do not move, and that nothing changes when no file is loaded.
