@@ -230,3 +230,16 @@ node tests/nocost.test.cjs
 ```
 
 A holding with no average cost has an unknown cost, never $0. The suite checks the engine, Test changes, the What if add box and ladder, and Export CSV: anything that needs the cost says so, and everything else still shows.
+
+## Real prices in the browser
+
+```
+node tests/prices.test.cjs
+node tests/getprices.test.cjs
+```
+
+The first needs Python 3 but no browser: it runs the same made-up rows through `scripts/fetch_data.py` and
+`docs/prices.js` and expects the same figures to the last digit, then checks dividend adjustment by hand-worked numbers
+and the calls to the price provider with a pretend clock. The second drives the "Get real prices" panel against a
+pretend Massive: a full load, Stop, a lost connection, a bad key, and where the key does and doesn't end up. Neither uses
+a real key or the network.

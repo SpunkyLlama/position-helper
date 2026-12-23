@@ -206,3 +206,15 @@ select[data-f="role"] { min-width: 132px; }
 .pl-mark { display: block; font: 600 12px var(--f-body); }
 #pl-notes:empty { display: none; } #pl-notes { margin-top: 10px; }
 @media (max-width: 560px) { #pl-table { min-width: 620px; } #pl-table thead th:first-child { width: 120px; } #pl-table tbody th { font-size: 12px; } }
+
+/* get real prices */
+.data-row { margin-bottom: 6px; }
+#prices-panel { margin-top: 14px; } #prices-panel[hidden] { display: none; }
+#prices-panel a { color: var(--accent); }
+.pp-key { margin-top: 12px; max-width: 420px; } p.pp-key { max-width: 80ch; } #pp-key-note { margin-top: 6px; }
+.pp-list { margin-top: 12px; font-size: 14px; overflow-wrap: anywhere; } .pp-extra { margin-top: 10px; max-width: 420px; }
+.pp-secs { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.pp-row { display: grid; grid-template-columns: 80px minmax(0, 220px) auto; gap: 10px; align-items: center; font-size: 13px; }
+.pp-row > label:first-child { font-family: var(--f-mono); overflow-wrap: anywhere; } .pp-row .check { margin-top: 0; }
+@media (max-width: 560px) { .pp-row { grid-template-columns: 64px minmax(0, 1fr); } .pp-row .check { grid-column: 2; } }
+#prices-panel .row-actions { align-items: center; } #pp-msg:not(:empty) { margin-top: 10px; }

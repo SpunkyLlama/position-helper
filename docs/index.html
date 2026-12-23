@@ -12,15 +12,17 @@
   <header>
     <div class="eyebrow">Decisions and balance for the stocks you own</div>
     <h1>Position Decision Helper</h1>
-    <p class="lede">Prices come from a daily end-of-day job. Your holdings and limits stay in this browser and are never sent anywhere.</p>
+    <p class="lede">Prices are end of day. Your holdings and limits stay in this browser. If you get real prices here, only the ticker symbols and your key go to the price provider, Massive.</p>
     <div class="data-row">
       <div id="data-badge" class="badge" role="status">Loading data…</div>
+      <button class="btn small" id="get-prices" type="button" aria-expanded="false" aria-controls="prices-panel">Get real prices</button>
       <label class="btn ghost small filebtn" for="data-file">Load market data</label>
       <input id="data-file" type="file" accept=".json,application/json" multiple hidden>
       <button class="btn ghost small" id="data-reset" type="button">Use demo data</button>
     </div>
     <div id="fil-badge" class="badge" role="status"></div>
     <div id="etf-badge" class="badge" role="status"></div>
+    <section id="prices-panel" class="panel" aria-label="Get real prices" hidden><div id="pp-body"></div><p id="pp-msg" class="small-note" role="status"></p></section>
   </header>
   <p class="disclaimer">Learning tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
 
@@ -62,7 +64,7 @@
           </div>
           <div id="import-box" aria-live="polite"></div>
           <p class="small-note" style="margin-bottom:8px">A backup holds everything you typed here, including kill rules, targets, fund splits, limits and the journal, but not market data. It lists your real positions and is not encrypted: keep it private, and never commit it to the repo.</p>
-          <p class="small-note">Tickers need prices in your market-data bundle, which comes from <code>watchlist.csv</code> on your machine. The bundle never leaves it, so your watchlist file can include your real tickers without publishing them if you keep it uncommitted. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). Import also reads a broker's positions file. It updates what the file has and keeps the rest, and shows you every change before saving.</p>
+          <p class="small-note">Tickers need prices. Press <strong>Get real prices</strong> at the top, or if you use Python, list them in <code>watchlist.local.csv</code> on your machine and load the file it makes. That file stays out of the repo, so your real tickers aren't published. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). Import also reads a broker's positions file. It updates what the file has and keeps the rest, and shows you every change before saving.</p>
         </div>
       </div>
       <div class="col">
@@ -136,7 +138,7 @@
   <section id="p-screen" class="tabpanel" role="tabpanel" aria-labelledby="t-screen" hidden>
     <details class="panel" id="watch-toggle">
       <summary id="watch-sum">Choose watchlist tickers</summary>
-      <p class="small-note" style="margin-top:8px">Untick a ticker and it drops out of the candidates table and the watchlist stats. It stays in your market-data bundle and the fetch scripts still download it. To change what is downloaded, edit <code>watchlist.local.csv</code>. Held positions are not affected. Saved in this browser.</p>
+      <p class="small-note" style="margin-top:8px">Untick a ticker and it drops out of the candidates table and the watchlist stats. Its prices stay loaded. To change which tickers are loaded, use <strong>Get real prices</strong> at the top, or edit <code>watchlist.local.csv</code> if you use Python. Held positions are not affected. Saved in this browser.</p>
       <div class="row-actions tight" style="margin-top:10px"><button class="btn ghost small" id="watch-all" type="button">Select all</button><button class="btn ghost small" id="watch-none" type="button">Clear all</button></div>
       <div id="watch-list" class="watch-grid"></div>
     </details>
@@ -183,6 +185,7 @@
   </details>
 </div>
 <script src="lenses.js"></script>
+<script src="prices.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
