@@ -98,14 +98,24 @@ async function auditAllTabs(page) {
     await page.context().close();
   }
 
-  // Phone width in dark mode: no horizontal overflow.
+  // Phone width: no tab is wider than the screen, with holdings loaded and the watchlist open.
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, colorScheme: "dark", reducedMotion: "reduce" });
-    const page = await ctx.newPage();
+    const page = await ctx.newPage(), wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     await page.goto(base);
     await page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0);
-    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    let over = await wide();
     check("dark at 390px: no horizontal overflow", over <= 0, "overflow " + over + "px");
+    await page.setInputFiles("#import-file", { name: "h.csv", mimeType: "text/csv", buffer: fs.readFileSync(path.join(__dirname, "magnificent7.csv")) });
+    await page.waitForSelector("#balance .bars");
+    for (const id of ["t-portfolio", "t-decide", "t-screen", "t-journal"]) {
+      await page.click("#" + id);
+      if (id === "t-screen") { await page.waitForSelector("#cands tbody tr"); await page.evaluate(() => { document.getElementById("watch-toggle").open = true; }); }
+      over = await wide();
+      check("390px / " + id + ": the page doesn't scroll sideways", over <= 0, "overflow " + over + "px");
+    }
+    await page.click("#t-screen");
+    check("390px: the candidates table still scrolls inside its box", await page.$eval("#cands", (t) => { const b = t.closest(".table-scroll"); b.scrollLeft = 9999; const r = t.querySelector(".tc-test").getBoundingClientRect(); return b.scrollLeft > 0 && r.right <= innerWidth && r.width > 0; }), "the Test button can't be reached");
     await ctx.close();
   }
 
