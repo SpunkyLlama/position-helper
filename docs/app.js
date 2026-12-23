@@ -881,23 +881,25 @@
   }
   function renderHoldings() {
     var d = derive(), t = $("holdings");
+    /* On a narrow screen the table is drawn as cards, and each cell shows its own label. The roles keep it a table for a screen reader. */
+    var cell = function (label, cls) { return '<td role="cell"' + (cls ? ' class="' + cls + '"' : "") + (label ? ' data-label="' + label + '"' : "") + ">"; };
     if (!state.holdings.length) { t.innerHTML = '<tbody><tr><td class="empty">No holdings yet. Add one, import a CSV, or load the example (made-up positions on demo or real tickers, not yours).</td></tr></tbody>'; return; }
-    t.innerHTML = "<thead><tr><th>Ticker</th><th class=\"num\">Shares</th><th class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th class=\"num\">Avg cost $</th><th>Acquired</th><th>Account</th><th class=\"num\">Price $</th><th class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th class=\"num\" data-tip='weight'>Weight</th><th data-tip='role'>Role</th><th data-tip='target'>Target %</th><th></th></tr></thead><tbody>" +
+    t.innerHTML = "<thead role=\"rowgroup\"><tr role=\"row\"><th role=\"columnheader\">Ticker</th><th role=\"columnheader\" class=\"num\">Shares</th><th role=\"columnheader\" class=\"num\" title=\"Shares x price. Type a value to set the share count at today's price.\">Market value $</th><th role=\"columnheader\" class=\"num\">Avg cost $</th><th role=\"columnheader\">Acquired</th><th role=\"columnheader\">Account</th><th role=\"columnheader\" class=\"num\">Price $</th><th role=\"columnheader\" class=\"num\" title=\"Mean daily shares traded over the last 30 trading days\">Avg daily vol (30d)</th><th role=\"columnheader\" class=\"num\" title=\"Your shares as a share of one typical day's volume\">Position % of vol</th><th role=\"columnheader\" class=\"num\" data-tip='weight'>Weight</th><th role=\"columnheader\" data-tip='role'>Role</th><th role=\"columnheader\" data-tip='target'>Target %</th><th role=\"columnheader\"></th></tr></thead><tbody role=\"rowgroup\">" +
       state.holdings.map(function (h, i) {
         var r = d.rows[i];
-        return "<tr><td><input class=\"holdings-input\" list=\"tickers\" data-f=\"t\" data-i=\"" + i + "\" value=\"" + esc(h.t) + "\" aria-label=\"Ticker\"></td>" +
-          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"any\" data-f=\"sh\" data-i=\"" + i + "\" value=\"" + esc(h.sh) + "\" aria-label=\"Shares\"></td>" +
-          "<td class=\"num\"><input class=\"holdings-input mv\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"mv\" data-i=\"" + i + "\" value=\"" + (r.value ? r.value.toFixed(2) : "") + "\" aria-label=\"Market value\"></td>" +
-          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"cost\" data-i=\"" + i + "\" value=\"" + esc(h.cost) + "\" aria-label=\"Average cost\"></td>" +
-          "<td><input class=\"holdings-input wide\" type=\"date\" data-f=\"acq\" data-i=\"" + i + "\" value=\"" + esc(h.acq) + "\" aria-label=\"Acquired\"></td>" +
-          "<td><select data-f=\"acct\" data-i=\"" + i + "\" aria-label=\"Account\"><option value=\"taxable\"" + (h.acct !== "ira" ? " selected" : "") + ">Taxable</option><option value=\"ira\"" + (h.acct === "ira" ? " selected" : "") + ">IRA / 401k</option></select></td>" +
-          "<td class=\"num\"><input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"ovr\" data-i=\"" + i + "\" value=\"" + esc(h.ovr) + "\" placeholder=\"" + (r.price && !(+h.ovr > 0) ? r.price.toFixed(2) : "none") + "\" aria-label=\"Price override\">" +
+        return "<tr role=\"row\">" + cell("Ticker") + "<input class=\"holdings-input\" list=\"tickers\" data-f=\"t\" data-i=\"" + i + "\" value=\"" + esc(h.t) + "\" aria-label=\"Ticker\"></td>" +
+          cell("Shares", "num") + "<input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"any\" data-f=\"sh\" data-i=\"" + i + "\" value=\"" + esc(h.sh) + "\" aria-label=\"Shares\"></td>" +
+          cell("Market value $", "num") + "<input class=\"holdings-input mv\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"mv\" data-i=\"" + i + "\" value=\"" + (r.value ? r.value.toFixed(2) : "") + "\" aria-label=\"Market value\"></td>" +
+          cell("Avg cost $", "num") + "<input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"cost\" data-i=\"" + i + "\" value=\"" + esc(h.cost) + "\" aria-label=\"Average cost\"></td>" +
+          cell("Acquired") + "<input class=\"holdings-input wide\" type=\"date\" data-f=\"acq\" data-i=\"" + i + "\" value=\"" + esc(h.acq) + "\" aria-label=\"Acquired\"></td>" +
+          cell("Account") + "<select data-f=\"acct\" data-i=\"" + i + "\" aria-label=\"Account\"><option value=\"taxable\"" + (h.acct !== "ira" ? " selected" : "") + ">Taxable</option><option value=\"ira\"" + (h.acct === "ira" ? " selected" : "") + ">IRA / 401k</option></select></td>" +
+          cell("Price $", "num") + "<input class=\"holdings-input\" type=\"number\" min=\"0\" step=\"0.01\" data-f=\"ovr\" data-i=\"" + i + "\" value=\"" + esc(h.ovr) + "\" placeholder=\"" + (r.price && !(+h.ovr > 0) ? r.price.toFixed(2) : "none") + "\" aria-label=\"Price override\">" +
             ovrNote(r) + "</td>" +
-          "<td class=\"num\">" + compact(r.adv) + "</td><td class=\"num\">" + pctSmall(r.advPct) + "</td><td class=\"num\">" + pct(r.w) + "</td>" +
-          "<td><select data-f=\"role\" data-i=\"" + i + "\" aria-label=\"Role\">" + roleOptions(roleOf(h.role)) + "</select></td>" +
-          "<td class=\"tgt-pair\"><input class=\"holdings-input tgt\" type=\"number\" min=\"0\" max=\"100\" step=\"any\" data-f=\"tgtLo\" data-i=\"" + i + "\" value=\"" + esc(h.tgtLo == null ? "" : h.tgtLo) + "\" aria-label=\"Lowest target weight %\"> \u2013 " +
+          cell("Daily vol (30d)", "num") + compact(r.adv) + "</td>" + cell("% of daily vol", "num") + pctSmall(r.advPct) + "</td>" + cell("Weight", "num") + pct(r.w) + "</td>" +
+          cell("Role") + "<select data-f=\"role\" data-i=\"" + i + "\" aria-label=\"Role\">" + roleOptions(roleOf(h.role)) + "</select></td>" +
+          cell("Target %", "tgt-pair") + "<input class=\"holdings-input tgt\" type=\"number\" min=\"0\" max=\"100\" step=\"any\" data-f=\"tgtLo\" data-i=\"" + i + "\" value=\"" + esc(h.tgtLo == null ? "" : h.tgtLo) + "\" aria-label=\"Lowest target weight %\"> \u2013 " +
           "<input class=\"holdings-input tgt\" type=\"number\" min=\"0\" max=\"100\" step=\"any\" data-f=\"tgtHi\" data-i=\"" + i + "\" value=\"" + esc(h.tgtHi == null ? "" : h.tgtHi) + "\" aria-label=\"Highest target weight %\"></td>" +
-          "<td><button class=\"btn ghost small\" type=\"button\" data-del=\"" + i + "\" aria-label=\"Remove holding\">×</button></td></tr>";
+          cell("", "hold-x") + "<button class=\"btn ghost small\" type=\"button\" data-del=\"" + i + "\" aria-label=\"Remove " + (esc(h.t) || "holding") + "\">×</button></td></tr>";
       }).join("") + "</tbody>";
     Array.prototype.forEach.call(t.querySelectorAll("[data-f]"), function (el) {
       el.addEventListener("change", function () {
@@ -1138,7 +1140,7 @@
     var hi = ps[0], lo = ps[ps.length - 1], L = mine() + lim + " limit", rest = on.filter(function (s) { return !isBuy(s); }), rows = (mv.all ? rest : rest.slice(0, MV_MAX)).concat(me), tight = rows.length > MV_MAX + 1;
     var top = ps.filter(function (p) { return !me.length || p.buy; }).slice(0, 5);
     mv.max = lim; mv.rest = !hi ? "No pair has enough shared price history to compare." : "Closest: " + hi.a + " and " + hi.b + " at " + rTxt(hi.r) + ", " + (hi.r > lim ? "over " : "within ") + L + "." + (lo.a !== hi.a || lo.b !== hi.b ? " Least alike: " + lo.a + " and " + lo.b + " at " + rTxt(lo.r) + "." : "");
-    var h = '<h2 data-tip="corr">Do they move together?</h2><p id="mv-say" role="status">' + esc(mv.rest) + "</p>" +
+    var h = '<h2 data-tip="corr">Do they move together?</h2><p id="mv-say" class="mv-say" role="status">' + esc(mv.rest) + "</p>" +
       '<div class="mv-cols"><div class="mv-left"><div class="table-scroll" id="mv-scroll" tabindex="0" role="region" aria-label="Correlation between your holdings"><table id="mv-grid"' + (tight ? ' class="tight"' : "") + "><tbody><tr><td></td>" + rows.slice(0, -1).map(function (s) { return '<th scope="col"><span>' + esc(name(s)) + "</span></th>"; }).join("") + "</tr>" +
       rows.map(function (s, k) {
         return !k ? "" : '<tr><th scope="row">' + esc(name(s)) + (isBuy(s) ? ' <span class="mv-buy">buying</span>' : "") + "</th>" + rows.slice(0, k).map(function (o) {
@@ -1150,12 +1152,28 @@
       (rest.length > MV_MAX ? '<button class="btn ghost small" id="mv-all" type="button">' + (mv.all ? "Show the " + MV_MAX + " largest" : "Show all " + rest.length) + "</button>" : "") +
       '</div><div class="mv-top"><h3>' + (me.length ? esc(name(me[0])) + " and what you own" : "Closest pairs") + "</h3><ol>" + top.map(function (p) { return "<li><span>" + esc(!me.length ? p.a + " and " + p.b : p.a === name(me[0]) ? p.b : p.a) + "</span><b" + (p.r > lim ? ' class="neg"' : "") + ">" + rTxt(p.r) + (p.r > lim ? " over" : "") + "</b></li>"; }).join("") + "</ol></div></div>" +
       (off.length ? '<p class="small-note">Not in the grid: ' + esc(off.map(name).join(", ")) + ", because there is no price history.</p>" : "");
-    if (h !== mv.html) { mv.html = h; el.innerHTML = h; }   // drawn again only when something changed
+    if (h !== mv.html) { mv.html = h; el.innerHTML = h; holdSay(); }   // drawn again only when something changed
+  }
+  function pairSay(a, b) {
+    var r = rho(a, b); if (r == null) return mv.rest;
+    return a + " and " + b + ", " + rTxt(r) + ": " + rWords(r) + "." + (r > mv.max ? " Over " + mine() + mv.max + " limit, so holding both is closer to one bet." : "");
+  }
+  /* Room for the longest sentence, so changing it never moves the grid under a mouse or a finger. */
+  function holdSay() {
+    var p = $("mv-say"); if (!p || !p.offsetWidth) return;
+    var all = Array.prototype.map.call($("mv-grid").querySelectorAll("td[data-a]"), function (c) { return pairSay(c.getAttribute("data-a"), c.getAttribute("data-b")); }).concat(mv.rest);
+    all.sort(function (x, y) { return y.length - x.length; });
+    var t = document.createElement("p"); t.className = "mv-say"; t.setAttribute("aria-hidden", "true"); t.style.cssText = "position:absolute;visibility:hidden;width:" + p.getBoundingClientRect().width + "px"; p.parentNode.appendChild(t);
+    var most = all.slice(0, 4).reduce(function (m, x) { t.textContent = x; return Math.max(m, t.getBoundingClientRect().height); }, 0);
+    t.remove(); p.style.minHeight = Math.ceil(most) + "px";
   }
   function bindMoves() {
+    var wide = 0;
+    if (window.ResizeObserver) new ResizeObserver(function () { var w = $("moves").offsetWidth; if (w !== wide) { wide = w; holdSay(); } }).observe($("moves"));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(holdSay);
     var el = $("moves"), tell = function (c) {
-      var p = $("mv-say"), r = c && rho(c.getAttribute("data-a"), c.getAttribute("data-b")); if (!p) return;
-      var t = r == null ? mv.rest : c.getAttribute("data-a") + " and " + c.getAttribute("data-b") + ", " + rTxt(r) + ": " + rWords(r) + "." + (r > mv.max ? " Over " + mine() + mv.max + " limit, so holding both is closer to one bet." : "");
+      var p = $("mv-say"); if (!p) return;
+      var t = c ? pairSay(c.getAttribute("data-a"), c.getAttribute("data-b")) : mv.rest;
       if (p.textContent !== t) p.textContent = t;
     };
     var cell = function (e) { return e.target.closest && e.target.closest("td[data-a]"); };
@@ -3098,7 +3116,7 @@
   }
   /* Beside a typed price, the bundle's latest close and its date, so a stale typed price is easy to spot. */
   function ovrNote(r) {
-    return r.ovrUsed && r.close != null ? "<span class=\"ovr-note\" title=\"Your typed price is used. Clear it to use the latest close.\">Close $" + r.close.toFixed(2) + " on " + esc(DATA.asOf || "") + "</span>" : "";
+    return r.ovrUsed && r.close != null ? "<span class=\"ovr-note\" title=\"Your typed price is used. Clear it to use the latest close.\">Close $" + r.close.toFixed(2) + " <span>on " + esc(DATA.asOf || "") + "</span></span>" : "";
   }
   function renderHoldingsValues() {
     var d = derive(), rows = $("holdings").querySelectorAll("tbody tr");
