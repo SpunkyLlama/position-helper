@@ -45,6 +45,7 @@ async function section(name, fn) {
 let browser, base;
 async function open(holdings, o) {
   const ctx = await browser.newContext(Object.assign({ viewport: { width: 1280, height: 1000 }, permissions: ["clipboard-read", "clipboard-write"] }, o)), page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = []; page.on("pageerror", (e) => page.errs.push(e.message)); page.setDefaultTimeout(3000);
   page.out = []; page.on("request", (r) => { if (r.url().indexOf(base) !== 0 && !/^(data|blob):|fonts\.g/.test(r.url())) page.out.push(r.url()); });
   await page.goto(base);

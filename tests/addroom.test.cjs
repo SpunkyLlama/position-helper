@@ -45,6 +45,7 @@ async function section(name, fn) {
 }
 async function open(holdings, limits, extra) {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 } })).newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = []; page.on("pageerror", (e) => page.errs.push(e.message)); page.setDefaultTimeout(4000);
   await page.goto(base);
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(Object.assign({ holdings, cash: 0, limits: LIM(limits), pick: "0", hidden: [] }, extra))]);

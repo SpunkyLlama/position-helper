@@ -48,6 +48,7 @@ function serve() {
 async function open(browser, base, csv) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   page.setDefaultTimeout(5000); // a missing control fails its section quickly instead of hanging

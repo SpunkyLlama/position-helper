@@ -46,6 +46,7 @@ async function section(name, fn) {
 const ready = (page) => page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0 && document.querySelector("#tc-rows"));
 async function open(state) {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 } })).newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = []; page.on("pageerror", (e) => page.errs.push(e.message)); page.setDefaultTimeout(4000);
   await page.goto(base);
   if (state) { await page.evaluate(([k, v, j, l]) => { localStorage.setItem(k, v); localStorage.setItem(j, l); }, [KEY, JSON.stringify(state), JKEY, JSON.stringify(LOG)]); await page.reload(); }

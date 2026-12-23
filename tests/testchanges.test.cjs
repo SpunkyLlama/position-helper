@@ -63,6 +63,7 @@ const usd = (x) => (x < 0 ? "-" : "") + "$" + Math.round(Math.abs(x)).toLocaleSt
 async function open(browser, base, saved, ant) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   page.setDefaultTimeout(5000);

@@ -53,6 +53,7 @@ async function section(name, fn) {
 let browser, base;
 async function open(holdings, o) {
   const page = await (await browser.newContext(Object.assign({ viewport: { width: 1280, height: 1000 } }, o))).newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = []; page.on("pageerror", (e) => page.errs.push(e.message)); page.setDefaultTimeout(4000);
   await page.goto(base);
   await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify({ holdings, cash: 500, limits: { maxStock: 12, maxSector: 40, maxCorr: 0.8, volBudget: 20, ddBudget: 35, addPct: 5 }, strategy: STRAT, pick: "0", hidden: [] })]);

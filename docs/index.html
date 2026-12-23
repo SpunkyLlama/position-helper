@@ -8,86 +8,85 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="eyebrow">Decisions and balance for the stocks you own</div>
-    <h1>Position Decision Helper</h1>
-    <p class="lede">Prices are end of day. Your holdings and limits stay in this browser. If you get real prices here, only the ticker symbols and your key go to the price provider, Massive.</p>
+<header class="band">
+  <div class="band-in">
+    <div class="band-top">
+      <h1>Position Decision Helper</h1>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button role="tab" class="tab" data-tab="portfolio" id="t-portfolio" aria-controls="p-portfolio">Portfolio</button>
+        <button role="tab" class="tab" data-tab="decide" id="t-decide" aria-controls="p-decide">Decide</button>
+        <button role="tab" class="tab" data-tab="screen" id="t-screen" aria-controls="p-screen">Screen</button>
+        <button role="tab" class="tab" data-tab="journal" id="t-journal" aria-controls="p-journal">Journal</button>
+      </nav>
+    </div>
+    <section id="summary" aria-label="Where you stand" hidden></section>
     <div class="data-row">
       <div id="data-badge" class="badge" role="status">Loading data…</div>
       <button class="btn small" id="get-prices" type="button" aria-expanded="false" aria-controls="prices-panel">Get real prices</button>
-      <label class="btn ghost small filebtn" for="data-file">Load market data</label>
-      <input id="data-file" type="file" accept=".json,application/json" multiple hidden>
-      <button class="btn ghost small" id="data-reset" type="button">Use demo data</button>
     </div>
-    <div id="fil-badge" class="badge" role="status"></div>
-    <div id="etf-badge" class="badge" role="status"></div>
-    <section id="prices-panel" class="panel" aria-label="Get real prices" hidden><div id="pp-body"></div><p id="pp-msg" class="small-note" role="status"></p></section>
-  </header>
-  <p class="disclaimer">Learning tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
-
-  <nav class="tabs" role="tablist" aria-label="Sections">
-    <button role="tab" class="tab" data-tab="portfolio" id="t-portfolio" aria-controls="p-portfolio">Portfolio</button>
-    <button role="tab" class="tab" data-tab="decide" id="t-decide" aria-controls="p-decide">Decide</button>
-    <button role="tab" class="tab" data-tab="screen" id="t-screen" aria-controls="p-screen">Screen</button>
-    <button role="tab" class="tab" data-tab="journal" id="t-journal" aria-controls="p-journal">Journal</button>
-  </nav>
+  </div>
+</header>
+<div class="wrap">
+  <section id="prices-panel" class="panel" aria-label="Get real prices" hidden><div id="pp-body"></div><p id="pp-msg" class="small-note" role="status"></p></section>
   <div class="toast" id="toast" role="status"></div>
 
   <!-- PORTFOLIO -->
   <section id="p-portfolio" class="tabpanel" role="tabpanel" aria-labelledby="t-portfolio">
+    <div class="panel" id="balance"></div>
     <div id="setup"></div>
-    <div class="grid">
-      <div class="col">
-        <div class="panel">
-          <div class="panel-head"><h2>Holdings</h2>
-            <div class="row-actions tight">
-              <button class="btn small" id="add-row" type="button">Add holding</button>
-              <button class="btn ghost small" id="load-example" type="button">Load example</button>
-            </div>
-          </div>
-          <datalist id="tickers"></datalist>
-          <div class="table-scroll"><table id="holdings"></table></div>
-          <div class="field cash"><label for="cash">Cash in this portfolio ($)</label><input id="cash" type="number" min="0" step="100" value="0"></div>
-          <div class="fields three margin-fields">
-            <div class="field"><label for="m-loan" data-tip="loan">Margin loan ($)</label><input id="m-loan" type="number" min="0" step="100" placeholder="none"></div>
-            <div class="field"><label for="m-maint" data-tip="maint">Maintenance (%)</label><input id="m-maint" type="number" min="0" max="99" step="1"></div>
-            <div class="field"><label for="m-rate" data-tip="interest">Margin interest (%/yr)</label><input id="m-rate" type="number" min="0" step="0.1" placeholder="optional"></div>
-          </div>
-          <div class="row-actions">
-            <button class="btn ghost small" id="export-csv" type="button">Export CSV</button>
-            <label class="btn ghost small filebtn" for="import-file">Import CSV</label>
-            <input id="import-file" type="file" accept=".csv,text/csv" hidden>
-            <button class="btn ghost small" id="save-backup" type="button">Save backup</button>
-            <label class="btn ghost small filebtn" for="restore-file">Restore backup</label>
-            <input id="restore-file" type="file" accept=".json,application/json" hidden>
-          </div>
-          <details id="guide">
-            <summary>Bring in your holdings</summary>
-            <h3>From Robinhood, through your own AI app</h3>
-            <p class="small-note"><strong>Before you connect it:</strong></p>
-            <ul class="small-note">
-              <li>Your holdings go through the company that makes the AI app. Robinhood says a connected app can read all your Robinhood accounts, including account numbers, balances and order history, whatever this prompt asks for.</li>
-              <li>Connecting also sets up a separate account the AI can trade in, with money you move there. Robinhood says approving each trade is off by default. If you only want to read your holdings, leave that account empty.</li>
-              <li>AI apps make mistakes, so check every number against Robinhood before you press Apply.</li>
-            </ul>
-            <ol class="small-note">
-              <li>Connect Robinhood to your AI app with <a href="https://robinhood.com/us/en/support/articles/onboarding-an-external-agent/" target="_blank" rel="noopener noreferrer">Robinhood's own steps</a>.</li>
-              <li>Copy this prompt and send it to the AI app.<pre id="guide-prompt" tabindex="0" aria-label="The prompt"></pre><button class="btn ghost small" id="guide-copy" type="button">Copy prompt</button></li>
-              <li><label for="guide-text">Paste its answer here.</label><textarea id="guide-text" rows="4" spellcheck="false" placeholder="ticker,shares,cost,acquired,account"></textarea><button class="btn small" id="guide-read" type="button">Preview the import</button><p id="guide-msg" class="warn-line" role="status"></p></li>
-              <li>Compare the preview with Robinhood, then press Apply. Nothing is saved before that.</li>
-              <li>If you don't need the connection any more, disconnect it.</li>
-            </ol>
-            <h3>From any other broker</h3>
-            <p class="small-note">Download the positions file from your broker's website, usually a button called Export or Download on the positions page. Then press <strong>Import CSV</strong> above. No AI company is involved.</p>
-          </details>
-          <div id="import-box" aria-live="polite"></div>
-          <p class="small-note" style="margin-bottom:8px">A backup holds everything you typed here, including kill rules, targets, fund splits, limits and the journal, but not market data. It lists your real positions and is not encrypted: keep it private, and never commit it to the repo.</p>
-          <p class="small-note">Tickers need prices. Press <strong>Get real prices</strong> at the top, or if you use Python, list them in <code>watchlist.local.csv</code> on your machine and load the file it makes. That file stays out of the repo, so your real tickers aren't published. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). Import also reads a broker's positions file. It updates what the file has and keeps the rest, and shows you every change before saving.</p>
-        </div>
+    <details class="panel sec" id="sec-holdings">
+      <summary><h2>Holdings</h2><span class="sec-note" id="n-holdings"></span></summary>
+      <div class="row-actions tight">
+        <button class="btn small" id="add-row" type="button">Add holding</button>
+        <button class="btn ghost small" id="load-example" type="button">Load example</button>
       </div>
-      <div class="col">
-        <div class="panel">
+      <datalist id="tickers"></datalist>
+      <div class="table-scroll"><table id="holdings"></table></div>
+      <div class="field cash"><label for="cash">Cash in this portfolio ($)</label><input id="cash" type="number" min="0" step="100" value="0"></div>
+      <div class="fields three margin-fields">
+        <div class="field"><label for="m-loan" data-tip="loan">Margin loan ($)</label><input id="m-loan" type="number" min="0" step="100" placeholder="none"></div>
+        <div class="field"><label for="m-maint" data-tip="maint">Maintenance (%)</label><input id="m-maint" type="number" min="0" max="99" step="1"></div>
+        <div class="field"><label for="m-rate" data-tip="interest">Margin interest (%/yr)</label><input id="m-rate" type="number" min="0" step="0.1" placeholder="optional"></div>
+      </div>
+      <div class="row-actions">
+        <button class="btn ghost small" id="export-csv" type="button">Export CSV</button>
+        <label class="btn ghost small filebtn" for="import-file">Import CSV</label>
+        <input id="import-file" type="file" accept=".csv,text/csv" hidden>
+        <button class="btn ghost small" id="save-backup" type="button">Save backup</button>
+        <label class="btn ghost small filebtn" for="restore-file">Restore backup</label>
+        <input id="restore-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <details id="guide">
+        <summary>Bring in your holdings</summary>
+        <h3>From Robinhood, through your own AI app</h3>
+        <p class="small-note"><strong>Before you connect it:</strong></p>
+        <ul class="small-note">
+          <li>Your holdings go through the company that makes the AI app. Robinhood says a connected app can read all your Robinhood accounts, including account numbers, balances and order history, whatever this prompt asks for.</li>
+          <li>Connecting also sets up a separate account the AI can trade in, with money you move there. Robinhood says approving each trade is off by default. If you only want to read your holdings, leave that account empty.</li>
+          <li>AI apps make mistakes, so check every number against Robinhood before you press Apply.</li>
+        </ul>
+        <ol class="small-note">
+          <li>Connect Robinhood to your AI app with <a href="https://robinhood.com/us/en/support/articles/onboarding-an-external-agent/" target="_blank" rel="noopener noreferrer">Robinhood's own steps</a>.</li>
+          <li>Copy this prompt and send it to the AI app.<pre id="guide-prompt" tabindex="0" aria-label="The prompt"></pre><button class="btn ghost small" id="guide-copy" type="button">Copy prompt</button></li>
+          <li><label for="guide-text">Paste its answer here.</label><textarea id="guide-text" rows="4" spellcheck="false" placeholder="ticker,shares,cost,acquired,account"></textarea><button class="btn small" id="guide-read" type="button">Preview the import</button><p id="guide-msg" class="warn-line" role="status"></p></li>
+          <li>Compare the preview with Robinhood, then press Apply. Nothing is saved before that.</li>
+          <li>If you don't need the connection any more, disconnect it.</li>
+        </ol>
+        <h3>From any other broker</h3>
+        <p class="small-note">Download the positions file from your broker's website, usually a button called Export or Download on the positions page. Then press <strong>Import CSV</strong> above. No AI company is involved.</p>
+      </details>
+      <div id="import-box" aria-live="polite"></div>
+      <p class="small-note" style="margin-bottom:8px">A backup holds everything you typed here, including kill rules, targets, fund splits, limits and the journal, but not market data. It lists your real positions and is not encrypted: keep it private, and never commit it to the repo.</p>
+      <p class="small-note">Tickers need prices. Press <strong>Get real prices</strong> at the top, or if you use Python, list them in <code>watchlist.local.csv</code> on your machine and load the file it makes. That file stays out of the repo, so your real tickers aren't published. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). Import also reads a broker's positions file. It updates what the file has and keeps the rest, and shows you every change before saving.</p>
+    </details>
+    <details class="panel sec" id="sec-changes">
+      <summary><h2>Test changes</h2><span class="sec-note">Try a buy or a sell and compare every measure</span></summary>
+      <div id="tchanges"></div>
+    </details>
+    <details class="panel sec" id="sec-limits">
+      <summary><h2>Limits and strategy</h2><span class="sec-note">The rules your holdings are checked against</span></summary>
+      <div class="grid even">
+        <div>
           <h2>Balance limits</h2>
           <div class="fields" style="margin-top:14px">
             <div class="field"><label for="l-maxStock" data-tip="maxStock">Max per stock (%)</label><input id="l-maxStock" type="number" min="1" max="100" step="1"></div>
@@ -99,7 +98,7 @@
           <div id="limits-start"></div>
           <p class="small-note">Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
         </div>
-        <div class="panel" id="strategy-panel">
+        <div id="strategy-panel">
           <h2>Strategy</h2>
           <div class="fields" style="margin-top:14px">
             <div class="field"><label for="horizon" data-tip="horizon">Horizon</label><select id="horizon"><option value="">Not chosen</option><option value="short">Short term</option><option value="long">Long term</option></select></div>
@@ -121,12 +120,13 @@
           <p class="small-note">Targets are your plan; limits are your hard rules. A holding's role and target range are set in the Holdings table. Drift from a target shows under "Against your targets" in the Balance check. An ETF's split spreads its weight over the sectors you type, from its fact sheet; the part you leave out stays in its own sector. The horizon sets where Test changes, What if and Compare plans open: short term at 6 months, long term at 36, not chosen at 12.</p>
         </div>
       </div>
-    </div>
-    <div class="panel" id="balance"></div>
-    <div class="panel" id="lenses"></div>
-    <div class="panel" id="pstats"></div>
-    <div class="panel" id="pwhatif"></div>
-    <div class="panel" id="tchanges"></div>
+    </details>
+    <details class="panel sec" id="sec-more">
+      <summary><h2>What if, statistics and lenses</h2><span class="sec-note">Move the market, or compare with known styles</span></summary>
+      <div id="pwhatif"></div>
+      <div id="pstats"></div>
+      <div id="lenses"></div>
+    </details>
     <details class="panel" id="glossary">
       <summary>Terms used in this app</summary>
       <p class="small-note" style="margin-top:8px">The same definitions as the <span aria-hidden="true">?</span> icons beside each number, with a worked example and what each one is for when you plan. Examples use round numbers; your own figures are on the panels above.</p>
@@ -188,6 +188,16 @@
     </div>
   </section>
 
+  <details class="panel sec" id="sec-data">
+    <summary><h2>Prices and data</h2><span class="sec-note">Where the numbers come from</span></summary>
+    <p class="lede">Prices are end of day. Your holdings and limits stay in this browser. If you get real prices here, only the ticker symbols and your key go to the price provider, Massive.</p>
+    <div class="row-actions">
+      <label class="btn ghost small filebtn" for="data-file">Load market data</label>
+      <input id="data-file" type="file" accept=".json,application/json" multiple hidden>
+      <button class="btn ghost small" id="data-reset" type="button">Use demo data</button>
+    </div>
+    <div class="data-row"><div id="fil-badge" class="badge" role="status"></div><div id="etf-badge" class="badge" role="status"></div></div>
+  </details>
   <details class="panel">
     <summary>Triggers and noise</summary>
     <h3>Act on these</h3>
@@ -202,6 +212,7 @@
     <ul><li>Daily price swings, headlines without new numbers, social media sentiment, a stock "getting back to even," round-number price levels by themselves.</li></ul>
     <p class="small-note">Cadence: thesis metrics each quarter, size and valuation each month. Before any trade, finish this sentence: "I'm doing this because ___ changed." If the blank is "the price," wait.</p>
   </details>
+  <p class="disclaimer">Learning tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
 </div>
 <script src="lenses.js"></script>
 <script src="prices.js"></script>

@@ -4,8 +4,8 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #64 are on `main`. With the Load example fix below, all 34 browser suites (1,653 checks) and 3
-Python tests pass, and CI runs them on every PR. Now: the real-data shakedown, step 9e.
+As of 2026-12-23: #59 to #65 are on `main`. With redesign PR 1 below, all 35 browser suites (1,744 checks) and 3 Python
+tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the owner's own pass in step 9e.
 
 ## How the work runs
 
@@ -49,6 +49,7 @@ Python tests pass, and CI runs them on every PR. Now: the real-data shakedown, s
 | 9d | Test whether a small Supabase server could make a Connect button work. No app change | G4 | medium | 9c | Done, dropped by the owner (2026-12-23): it works, but isn't worth it. See 9d below |
 | 9e | Real-data shakedown: a rehearsal at 40 tickers with real prices, then the owner's own portfolio on the live site. Fixes only, no new features | G4 | medium | 9b, 9c | In progress, see 9e below |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
+| 11 | Redesign: the answer first, then the detail, in five PRs | G1, G3, G4 | medium | 9e | PR 1 built, see 11 below |
 
 ## Tasks
 
@@ -141,6 +142,23 @@ Decided by the owner, 2026-12-23: **GOOG and GOOGL count as one stock.**
       Screen list see one Alphabet. Prices, volatility, missing data, cost, tax and trades stay per ticker. Only this pair:
       add others to `SAME_STOCK` in `docs/app.js` if the owner asks.
 - [x] Get real prices fills in the sector for `BRK.B` from `BRK-B`, and for GOOG from GOOGL. A sector typed earlier wins.
+
+### 11: Redesign (in progress)
+
+From a review of the app as a new user. The owner saw a mockup with this plan and approved the start, 2026-12-23. PRs 1 to 4
+change no formula, no limit and nothing that is saved.
+
+- [x] PR 1, summary at the top: broken limits, value, swing, then the bars, drawn to one scale. Everything else sits in
+      sections that start closed when there are holdings. An empty portfolio gets its own start. Older suites open every
+      section first, with one line each. Tests: `tests/summary.test.cjs`.
+- [ ] PR 2, "Thinking of buying?": a stock and an amount, a one-line verdict by the same rules as Decide, and the purchase
+      drawn on the bars. Test changes stays as the full comparison, and Compare plans stays in Decide.
+- [ ] PR 3, charts: a grid of which holdings move together, and a price chart with hover and readable labels.
+- [ ] PR 4, holdings that fit: cards on a phone, no hidden columns on a desktop.
+- [ ] PR 5, broad funds: SPY alone breaks a 10% per-stock limit. Proposed: a broad fund skips that limit, and the stocks
+      inside it still count. This changes a limit rule, so the owner decides first.
+
+Left out: headlines. The owner reads the news elsewhere, and Massive's terms for showing it with a user's own key are unclear.
 
 ### Filings without Python: not directly from the browser
 

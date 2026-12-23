@@ -365,8 +365,8 @@
   function renderBadge() {
     var b = $("data-badge");
     renderFilBadge(); renderEtfBadge();
-    if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Press Get real prices, or load a file made by scripts/fetch_data.py."; return; }
-    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: prices are synthetic. Press Get real prices, or load a file made by scripts/fetch_data.py."; return; }
+    if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Press Get real prices, or load a file under Prices and data."; return; }
+    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: these prices are made up. Press Get real prices."; return; }
     var age = daysSince(DATA.asOf), kept = Object.keys(DATA.tickers).filter(function (t) { return DATA.tickers[t].kept; }).map(function (t) { return t + " (" + DATA.tickers[t].date + ")"; });
     renderFilBadge();
     b.className = "badge" + (age != null && age <= 4 ? " ok" : "");
@@ -857,11 +857,15 @@
       $("p-" + t).hidden = t !== name;
       $("t-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     });
+    $("summary").hidden = name !== "portfolio";
     try { history.replaceState(null, "", "#" + name); } catch (e) { /* ignore */ }
     if (name === "decide") renderDecide();
     if (name === "screen") renderScreen();
     if (name === "journal") renderJournal();
   }
+
+  /* Sections of the page. They start closed when there are holdings, so whatever needs the user inside one opens it first. */
+  function openSec(id) { $(id).open = true; }
 
   /* ============ portfolio tab ============ */
   function renderTickerList() {
@@ -1012,11 +1016,15 @@
       delete state.strategy.sectorTargets[b.closest("tr[data-s]").getAttribute("data-s")]; saveState(); renderStrategy(); renderAll(true);
     });
   }
+  /* Every bar in the Balance check is drawn to one scale: BAR_TOP is the weight at the right edge. Positions inside .bar-in stay
+     in percent of the portfolio, and .bar-in is stretched to fit. */
+  var BAR_TOP = 1;
+  function barTop(ws) { return clamp(Math.ceil(Math.max.apply(null, ws) * 11) / 10, 0.1, 1); }
   /* g = a target range { lo, hi } in percent, or null. Drawn as a dashed band over the track; a missing end runs to 0 or 100. */
   function bar(label, w, limit, over, g) {
     var band = g && (g.lo != null || g.hi != null) ? (function () { var a = g.lo == null ? 0 : g.lo, b = g.hi == null ? 100 : g.hi; return '<div class="bar-band" style="left:' + a + "%;width:" + (b - a) + '%" title="target ' + a + "\u2013" + b + '%"></div>'; })() : "";
-    return '<div class="bar-row"><div class="bar-label">' + esc(label) + '</div><div class="bar-track"><div class="bar-fill' + (over ? " over" : "") + '" style="width:' + clamp(w * 100, 0, 100) + '%"></div>' + band +
-      (limit ? '<div class="bar-limit" style="left:' + clamp(limit * 100, 0, 100) + '%" title="limit"></div>' : "") + '</div><div class="bar-val">' + pct(w) + "</div></div>";
+    return '<div class="bar-row"><div class="bar-label">' + esc(label) + '</div><div class="bar-track"><div class="bar-in" style="width:' + 100 / BAR_TOP + '%"><div class="bar-fill' + (over ? " over" : "") + '" style="width:' + clamp(w * 100, 0, 100) + '%"></div>' + band +
+      (limit ? '<div class="bar-limit" style="left:' + clamp(limit * 100, 0, 100) + '%" title="limit"></div>' : "") + '</div></div><div class="bar-val">' + pct(w) + '</div><div class="bar-note">' + (over ? "over" : "") + "</div></div>";
   }
   /* Stocks inside your funds: the ten largest (and any over the limit), then each held fund's date. */
   function throughHtml(d, L) {
@@ -1034,18 +1042,27 @@
       return esc(t + ": " + (f.asOf || "no date") + (f.count > 0 ? " (" + (+f.matched || 0) + " of " + f.count + " are on your watchlist)" : "") + (age > 200 ? ", old: run scripts/fetch_etf_holdings.py again" : ""));
     }).concat(no.map(function (t) { return esc(t + ": none (" + skip[t] + ")"); })).join("; ") + ". Only watchlist stocks listed in etf_isins.csv are counted, so you hold at least this much. Sectors use your typed split, not this list.</p>";
   }
+  /* The holdings that are more than an empty row from Add holding. */
+  function filled() { return state.holdings.filter(function (h) { return h.t || +h.sh || +h.cost || +h.ovr; }); }
   function renderBalance() {
     var d = derive(), L = state.limits, el = $("balance");
+    renderSummary(d); el.hidden = !filled().length; $("n-holdings").textContent = filled().length || "";
     if (!d.rows.length) { el.innerHTML = "<h2>Balance check</h2><p class=\"empty\">Add holdings to see how they sit against " + mine() + "limits.</p>"; return; }
     var anyBand = d.rows.some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; }) || Object.keys(d.sectorTgt).length > 0;
-    var h = "<h2>Balance check</h2><p class=\"small-note\" style=\"margin-top:6px\">Black tick = " + mine() + "limit." + (anyBand ? " Dashed box = your target range." : "") + "</p>";
-    h += "<h3 style=\"margin-top:14px\">By stock</h3><div class=\"bars\">" + d.stocks.slice().sort(function (a, b) { return b.w - a.w; }).map(function (s) { return bar(s.name || "?", s.w, L.maxStock / 100, overStock(s.w, L.maxStock), (s.rows.filter(function (r) { return r.tgt.lo != null || r.tgt.hi != null; })[0] || s.rows[0]).tgt); }).join("") + "</div>";
-    h += throughHtml(d, L);
+    var h = "<h2>Balance check</h2><p class=\"small-note\" style=\"margin-top:6px\">The line across each bar is " + mine() + "limit." + (anyBand ? " Dashed box = your target range." : "") + "</p>";
+    var ends = function (g) { return !g || (g.lo == null && g.hi == null) ? 0 : (g.hi == null ? g.lo : g.hi) / 100; };
+    BAR_TOP = barTop([L.maxStock / 100, L.maxSector / 100].concat(d.stocks.map(function (x) { return x.w; }), Object.keys(d.sectors).map(function (k) { return d.sectors[k]; }), d.rows.map(function (r) { return ends(r.tgt); }), Object.keys(d.sectorTgt).map(function (k) { return ends(d.sectorTgt[k]); })));
+    h += "<div class=\"grid even\"><div><h3>By stock</h3><div class=\"bars\">" + d.stocks.slice().sort(function (a, b) { return b.w - a.w; }).map(function (s) { return bar(s.name || "?", s.w, L.maxStock / 100, overStock(s.w, L.maxStock), (s.rows.filter(function (r) { return r.tgt.lo != null || r.tgt.hi != null; })[0] || s.rows[0]).tgt); }).join("") + "</div>";
     // Held sectors, then targeted sectors you do not hold (at 0%), so every target has a bar to show against.
     var secs = Object.keys(d.sectors).concat(Object.keys(d.sectorTgt).filter(function (s) { return !(s in d.sectors); })).sort(function (a, b) { return (d.sectors[b] || 0) - (d.sectors[a] || 0); });
-    h += "<h3>By sector</h3><div class=\"bars\">" + secs.map(function (s) { return bar(s, d.sectors[s] || 0, L.maxSector / 100, s !== "Unknown" && d.sectors[s] > L.maxSector / 100, d.sectorTgt[s]); }).join("") + "</div>";
+    h += "</div><div><h3>By sector</h3><div class=\"bars\">" + secs.map(function (s) { return bar(s, d.sectors[s] || 0, L.maxSector / 100, s !== "Unknown" && d.sectors[s] > L.maxSector / 100, d.sectorTgt[s]); }).join("") + "</div>";
     if ((+state.cash) > 0) h += "<p class=\"small-note\">Cash is " + pct((+state.cash) / d.base) + " of the portfolio and counts as zero volatility.</p>";
-    h += "<h3 style=\"margin-top:14px\">Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt data-tip='vol'>Typical swing in a year</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs " + mine() + L.volBudget + "% limit" : "n/a") + "</dd>" +
+    h += "</div></div>" + throughHtml(d, L);
+    var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule" && !isTargetFlag(f); }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; }), tg = d.flags.filter(isTargetFlag);
+    h += "<div class=\"grid even\"><div><h3>Limit flags</h3>";
+    h += lim.length ? '<ul class="flags">' + lim.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
+    if (tg.length) h += "<h3 style=\"margin-top:14px\" data-tip='target'>Against your targets</h3><ul class=\"flags\">" + tg.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
+    h += "</div><div><h3>Risk</h3><dl class=\"stats\" style=\"margin-top:10px\"><dt data-tip='vol'>Typical swing in a year</dt><dd class=\"" + (d.pv != null && d.pv > L.volBudget / 100 ? "neg" : "") + "\">" + (d.pv != null ? pct(d.pv) + " vs " + mine() + L.volBudget + "% limit" : "n/a") + "</dd>" +
       "<dt data-tip='corr'>Pairs over correlation limit</dt><dd class=\"" + (d.pairs.length ? "amb" : "") + "\">" + d.pairs.length + "</dd>" +
       "<dt data-tip='effN'>Acts like this many equal holdings</dt><dd>" + (d.effN != null ? d.effN.toFixed(2) + " of " + d.stocks.filter(function (r) { return r.value > 0; }).length : "n/a") + "</dd>" +
       "<dt data-tip='cluster'>Groups that move together</dt><dd class=\"" + (d.clusters.some(function (c) { return c.w > L.maxStock / 100; }) ? "amb" : "") + "\">" + (d.clusters.length ? d.clusters.map(function (c) { return esc(c.ts.join(" + ")) + " (" + pct(c.w) + ")"; }).join("; ") : "none") + "</dd></dl>";
@@ -1066,12 +1083,55 @@
       if (r.short) h += "<p class=\"small-note\">" + esc(r.t) + "'s volatility is from " + r.n + " days of trading since it listed, so treat it as rough.</p>";
       if (r.w > 0 && r.vol == null) h += "<p class=\"small-note\">" + esc(r.t) + " is left out of the portfolio volatility estimate (no volatility figure yet).</p>";
     });
-    var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule" && !isTargetFlag(f); }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; }), tg = d.flags.filter(isTargetFlag);
-    h += "<h3 style=\"margin-top:14px\">Limit flags</h3>";
-    h += lim.length ? '<ul class="flags">' + lim.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>" : '<ul class="flags"><li class="good">Every limit you set is met.</li></ul>';
-    if (tg.length) h += "<h3 style=\"margin-top:14px\" data-tip='target'>Against your targets</h3><ul class=\"flags\">" + tg.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     if (fl.length) h += "<h3 style=\"margin-top:14px\">From filings and your thesis rules</h3><ul class=\"flags\">" + fl.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
+    h += "</div></div>";
     el.innerHTML = h;
+  }
+
+  /* ============ the summary at the top ============ */
+  /* How many times over its limit a broken limit is, so the furthest over can be named. */
+  function timesOver(f, d, L) {
+    if (f.k === "margin") return Infinity;
+    if (f.k === "vol") return d.pv / (L.volBudget / 100);
+    if (f.k === "sector") return d.sectors[f.s] / (L.maxSector / 100);
+    if (f.k === "corr") return rho(f.t, f.t2) / L.maxCorr;
+    if (f.k === "cluster") return d.clusters.filter(function (c) { return c.ts.join() === f.ts.join(); })[0].w / (L.maxStock / 100);
+    var s = stockOf(d, f.t), x = throughOf(d.through, f.t); return Math.max(s ? s.w : 0, x ? x.total : 0) / (L.maxStock / 100);
+  }
+  /* The flags that are broken limits. Review points, targets, filings, kill rules and missing prices are not. */
+  function brokenLimits(d) { return d.flags.filter(function (f) { return f.k === "margin" ? f.lvl === "bad" : ["stock", "through", "sector", "corr", "cluster", "vol"].indexOf(f.k) >= 0; }); }
+  function renderSummary(d) {
+    var L = state.limits, el = $("summary"), n = filled().length, html, mineOf = state.setup ? "the starting limits" : "your limits";
+    var fact = function (k, v, sub) { return '<div class="sum-fact"><dt>' + k + "</dt><dd>" + v + "</dd><dd class=\"sum-sub\">" + sub + "</dd></div>"; };
+    if (!n) {
+      html = '<div class="sum-say"><h2 id="sum-h" tabindex="-1">What do you own?</h2><p>Add your holdings to see how your money is spread, what is over your limits, and what a purchase would change. They stay in this browser.</p>' +
+        '<div class="row-actions"><button class="btn" id="sum-add" type="button">Add a holding</button><button class="btn ghost" id="sum-example" type="button">Look around with an example</button></div></div>';
+    } else {
+      var bad = brokenLimits(d), worst = bad.slice().sort(function (a, b) { return timesOver(b, d, L) - timesOver(a, d, L); })[0], say, more = [];
+      var out = byTicker(d.rows).filter(function (r) { return r.t && !(r.value > 0); }).map(function (r) { return r.t; }), held = d.stocks.filter(function (x) { return x.value > 0; }).length;
+      if (!(d.invested > 0)) { say = "Nothing to check yet"; more.push("Each holding needs shares, and a price or what you paid."); }
+      else {
+        say = bad.length ? "You're over " + bad.length + " of " + mineOf : state.setup ? "You're within the starting limits" : "You're within every limit you set";
+        if (worst) more.push((bad.length > 1 && worst.k !== "margin" ? "Furthest over: " : "") + worst.msg);
+        if (out.length) more.push(out.join(", ") + (out.length > 1 ? " have no shares, price or cost, so they aren't counted." : (heldShares(out[0]) ? " has no price or cost" : " has no shares") + ", so it isn't counted."));
+        if (d.pv == null) more.push("The yearly swing can't be checked without price history.");
+      }
+      html = '<div class="sum-say"><h2 id="sum-h" tabindex="-1">' + say + "</h2>" + more.map(function (m) { return "<p>" + esc(m) + "</p>"; }).join("") + "</div>" +
+        (d.invested > 0 ? '<dl class="sum-facts">' + fact("Portfolio", usd(d.total), d.margin.loan > 0 ? usd(d.margin.loan) + " margin loan" : (+state.cash > 0 ? usd(+state.cash) : "nothing") + " in cash") +
+          fact("Typical swing in a year", d.pv == null ? "n/a" : pct(d.pv), "limit " + L.volBudget + "%") +
+          fact("Acts like", d.effN == null ? "n/a" : d.effN.toFixed(1) + (d.effN.toFixed(1) === "1.0" ? " holding" : " holdings"), "you own " + held) + "</dl>" : "");
+    }
+    // Redrawn only when it changes: a click that starts by leaving an edited box would otherwise lose its button.
+    if (el.getAttribute("data-html") !== html) { el.innerHTML = html; el.setAttribute("data-html", html); }
+  }
+  function heldShares(t) { return state.holdings.some(function (h) { return h.t === t && +h.sh > 0; }); }
+  function bindSummary() {
+    $("summary").addEventListener("click", function (e) {
+      if (e.target.id === "sum-add") {
+        openSec("sec-holdings"); if (!state.holdings.length) addRow();
+        var rows = $("holdings").querySelectorAll('[data-f="t"]'); rows[rows.length - 1].focus();
+      } else if (e.target.id === "sum-example") { loadExample(); if (document.activeElement === document.body) $("sum-h").focus(); }
+    });
   }
 
   /* ============ screen tab ============ */
@@ -1185,7 +1245,7 @@
   function renderChanges() {
     var el = $("tchanges"); if (!el) return;
     var from = tcFromOpts(); tc.sig = tcSig();
-    el.innerHTML = '<h2>Test changes</h2><p class="small-note" style="margin:6px 0 12px">List buys and sells to see the whole portfolio before and after, measure by measure, with a mark on each row instead of one blended score. For each stock you change it also shows <span data-tip="scenarios">Best, OK, Worst and Stress</span> outcomes. Nothing here is saved or placed.</p>' +
+    el.innerHTML = '<p class="small-note" style="margin:0 0 12px">List buys and sells to see the whole portfolio before and after, measure by measure, with a mark on each row instead of one blended score. For each stock you change it also shows <span data-tip="scenarios">Best, OK, Worst and Stress</span> outcomes. Nothing here is saved or placed.</p>' +
       '<div id="tc-rows">' + tc.rows.map(function (r, i) { return tcRowHtml(r, i, from); }).join("") + "</div>" +
       '<div class="row-actions tight" style="margin-top:8px"><button class="btn ghost small" id="tc-add" type="button">Add a change</button></div>' +
       '<details style="margin-top:10px"' + (tc.bad.length ? " open" : "") + '><summary class="small-note" style="cursor:pointer">Paste changes</summary><div class="field" style="margin-top:6px"><label for="tc-paste">One per line: ticker, buy or sell, shares (start the amount with $ for dollars)</label><textarea id="tc-paste" rows="3" placeholder="AAPL,buy,10&#10;NVDA,sell,$5000"></textarea></div><button class="btn ghost small" id="tc-paste-add" type="button" style="margin-top:6px">Add these</button><p id="tc-paste-msg" class="small-note" role="status">' + (tc.bad.length ? "Skipped, not ticker,side,amount: " + esc(tc.bad.join("; ")) + (tc.bad.some(function (l) { return /\$?\d{1,3},\d{3}/.test(l); }) ? ". Write amounts without commas, for example $1000: a comma starts a new field." : "") : "") + "</p></details>" +
@@ -1447,7 +1507,7 @@
       var size = (+$("addpct").value || state.limits.addPct || 5) / 100;
       tc.rows = tc.rows.filter(function (r) { return r.t.trim(); });
       tc.rows.push({ t: b.getAttribute("data-t"), side: "buy", amt: String(Math.round(size * derive().total)), unit: "dollars", px: "", fund: "prorata", from: "" });
-      showTab("portfolio"); renderChanges(); $("tchanges").scrollIntoView({ block: "start" });
+      showTab("portfolio"); renderChanges(); openSec("sec-changes"); $("sec-changes").scrollIntoView({ block: "start" });
     });
     renderChanges();
   }
@@ -2561,7 +2621,7 @@
       toast("Imported " + p.add.length + " holdings." + (p.badRole ? " " + p.badRole + (p.badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (p.badRole === 1 ? "it was" : "they were") + " left blank." : ""));
       return "";
     }
-    renderImport(); return "";
+    renderImport(); openSec("sec-holdings"); return "";
   }
   /* The guide beside Import CSV. The prompt is the same for everyone: nothing the user typed goes into it. */
   var GUIDE_PROMPT = ["List the stock and ETF positions in all my Robinhood accounts, as CSV text in one code block, starting with exactly this line:", "", "ticker,shares,cost,acquired,account", "",
@@ -2576,7 +2636,7 @@
     $("guide-read").addEventListener("click", function () {
       var box = $("guide-text"), text = box.value.replace(/^[ \t]*```.*$/gm, ""), bad = text.trim() ? importText("pasted holdings", text, true) : "Paste the AI app's answer first.";
       $("guide-msg").textContent = bad; if (bad) { box.focus(); return; }
-      box.value = ""; $("import-box").scrollIntoView({ block: "nearest" });
+      box.value = ""; openSec("sec-holdings"); $("import-box").scrollIntoView({ block: "nearest" });
     });
   }
   function applyImport() {
@@ -2680,7 +2740,7 @@
   function readBackup(text) {
     var b, bad = function (m) { return { error: m }; }, dropped = 0;
     try { b = JSON.parse(String(text)); } catch (e) { return bad("This file could not be read as a backup, so nothing changed. It may be damaged. For a CSV, use Import CSV."); }
-    if (validBundle(b) || validFilings(b) || validEtf(b)) return bad("This is a market data file. Use Load market data at the top of the page.");
+    if (validBundle(b) || validFilings(b) || validEtf(b)) return bad("This is a market data file. Use Load market data, under Prices and data.");
     if (!isBackup(b)) return bad("This is not a position-helper backup, so nothing changed.");
     if (b.version > BK_VERSION) return bad("This backup is from a newer version of the app. Reload the page to update it, then try again.");
     var S = b.state;
@@ -2729,7 +2789,7 @@
     fr.onload = function () {
       var d = readBackup(fr.result);
       if (d.error) { toast(d.error); return; }
-      im = null; exAsk = false; rs = { name: file.name, d: d }; renderImport(); $("import-box").scrollIntoView({ block: "nearest" });
+      im = null; exAsk = false; rs = { name: file.name, d: d }; renderImport(); openSec("sec-holdings"); $("import-box").scrollIntoView({ block: "nearest" });
     };
     fr.readAsText(file);
   }
@@ -2787,7 +2847,7 @@
     if (!exampleRows().length) { toast("Load market data first."); return; }
     if (imUndo && imUndo.example && exNow() === imUndo.after) { toast("The example is already loaded."); return; }
     if (!exLoses(state.holdings, state.cash)) { applyExample(); return; }
-    exAsk = true; im = rs = null; renderImport(); $("import-box").scrollIntoView({ block: "nearest" }); $("ex-cancel").focus();
+    exAsk = true; im = rs = null; renderImport(); openSec("sec-holdings"); $("import-box").scrollIntoView({ block: "nearest" }); $("ex-cancel").focus();
   }
   function applyExample() {
     // Loaded over an edited example, Undo still goes back to the real holdings.
@@ -2855,6 +2915,8 @@
     $("limits-start").innerHTML = state.setup !== "skipped" ? "" : '<p class="small-note">These are the app\'s starting numbers. Change any of them, or confirm them as they are.</p><button class="btn ghost small" id="limits-ok" type="button">These are my limits</button>';
   }
   function endSetup(how) { state.setup = how; saveState(); renderSetup(); fillInputs(); renderStrategy(); renderAll(); }
+  /* The card is gone, so the keyboard needs a place: the next step if there is nothing yet, else the result. */
+  function afterSetup() { if (filled().length) $("sum-h").focus(); else { openSec("sec-holdings"); $("add-row").focus(); } }
   function useSetup() {
     var v = {}, bad = null;
     SETUP.forEach(function (x) {
@@ -2864,12 +2926,13 @@
     if (bad) { $("su-err").textContent = '"' + bad[1].replace(/ \(.*/, "") + '"' + (bad[0] === "maint" ? " needs a number from 0 to under 100." : " needs a number above 0, up to " + bad[3] + "."); $("su-" + bad[0]).focus(); return; }
     LIMIT_BOXES.forEach(function (k) { state.limits[k] = v[k]; });
     var h = $("su-horizon").value; state.margin.maint = v.maint; state.strategy.horizon = h === "short" || h === "long" ? h : null; startMonths();
-    endSetup(undefined); $("add-row").focus(); toast("Saved. Change them any time under Balance limits and Strategy.");
+    endSetup(undefined); afterSetup(); toast("Saved. Change them any time under Limits and strategy.");
   }
   function bindSetup() {
-    $("setup").addEventListener("click", function (e) { if (e.target.id === "su-ok") useSetup(); else if (e.target.id === "su-skip") { endSetup("skipped"); $("add-row").focus(); } });
+    $("setup").addEventListener("click", function (e) { if (e.target.id === "su-ok") useSetup(); else if (e.target.id === "su-skip") { endSetup("skipped"); afterSetup(); } });
     $("limits-start").addEventListener("click", function (e) { if (e.target.id === "limits-ok") { endSetup(undefined); $("l-maxStock").focus(); } });
   }
+  function addRow() { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "", role: "", tgtLo: "", tgtHi: "" }); saveState(); renderAll(); }
   var LIMIT_BOXES = ["maxStock", "maxSector", "maxCorr", "volBudget", "ddBudget"];
   /* Boxes that renderAll() doesn't redraw. Used at startup and after a restore. */
   function fillInputs() {
@@ -2895,7 +2958,7 @@
     $("m-maint").addEventListener("change", function () { var v = $("m-maint").value.trim(); if (okMaint(v)) { state.margin.maint = +v; saveState(); renderAll(true); } else $("m-maint").value = state.margin.maint; });
     $("cash").addEventListener("change", function () { state.cash = Math.max(0, parseFloat($("cash").value) || 0); saveState(); renderAll(true); });
     $("pick").addEventListener("change", function () { state.pick = $("pick").value; saveState(); path = []; current = "start"; renderDecide(); });
-    $("add-row").addEventListener("click", function () { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "", role: "", tgtLo: "", tgtHi: "" }); saveState(); renderAll(); });
+    $("add-row").addEventListener("click", addRow);
     $("load-example").addEventListener("click", loadExample);
     $("data-file").addEventListener("change", function (e) { Array.prototype.forEach.call(e.target.files, importBundle); e.target.value = ""; });
     $("data-reset").addEventListener("click", function () { stopPrices(); Promise.all([clearBundle(), clearPart(), clearFilings(), clearEtf()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings(), loadEtf()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
@@ -2926,7 +2989,8 @@
   Promise.all([loadData(), loadFilings(), loadEtf()]).then(function () {
     bindTips(); bindChanges(); bindGuide();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
-    showTab(location.hash.slice(1));
+    if (!filled().length) openSec("sec-holdings");
+    bindSummary(); showTab(location.hash.slice(1));
     started = true; if (exWait) loadExample();
   });
 })();

@@ -40,6 +40,7 @@ function serve() {
 async function fresh(browser, base, csv, limits) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") page.errs.push(m.text()); });
