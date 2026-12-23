@@ -24,7 +24,7 @@ They run against the committed demo bundle and check only what does not depend o
 node tests/darkmode.test.cjs
 ```
 
-Same Playwright setup, same demo bundle and Magnificent 7 holdings. It checks that the OS dark and light preferences and the `data-theme` override (in both directions) change the page as expected, that every visible piece of text on the four tabs meets WCAG AA contrast (4.5:1, or 3:1 for large text), and that nothing overflows horizontally at 390px in dark mode. Pages open with reduced motion, because buttons fade their colours over 0.12s and a contrast reading taken mid-fade failed about one run in three. It does not check chart colours, borders or focus rings, and it has not been run against real data.
+Same Playwright setup, same demo bundle and Magnificent 7 holdings. It checks that the OS dark and light preferences and the `data-theme` override (in both directions) change the page as expected, that every visible piece of text on the four tabs meets WCAG AA contrast (4.5:1, or 3:1 for large text), and that none of the four tabs is wider than the page at 390px in dark mode, with holdings loaded, while the Screen tab's candidates table still scrolls inside its own box. Pages open with reduced motion, because buttons fade their colours over 0.12s and a contrast reading taken mid-fade failed about one run in three. It does not check chart colours, borders or focus rings, and it has not been run against real data.
 
 ## Check by hand with real data
 
