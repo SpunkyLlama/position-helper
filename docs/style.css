@@ -1,7 +1,7 @@
 /* Layout: tabs over two-column panels; numbers in a ledger panel; one bold element, the verdict card. */
 :root {
   --bg: #eef2f3; --panel: #ffffff; --ink: #12222c; --muted: #55676f; --line: #d3dcdf;
-  --accent: #0b6b78; --accent-ink: #ffffff; --gain: #1f7a4d; --loss: #b3382c; --warn: #946200; --wash: #e3edef;
+  --accent: #0b6b78; --accent-ink: #ffffff; --gain: #1f7a4d; --loss: #b3382c; --warn: #946200; --add: #b97d08; --wash: #e3edef;
   --f-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
   --f-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -9,13 +9,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #0e171c; --panel: #16232a; --ink: #e4edf0; --muted: #94a8b0; --line: #29404a;
-    --accent: #4cc3d3; --accent-ink: #06222a; --gain: #5fcf97; --loss: #ff8b7d; --warn: #e6b34d; --wash: #1d313a;
+    --accent: #4cc3d3; --accent-ink: #06222a; --gain: #5fcf97; --loss: #ff8b7d; --warn: #e6b34d; --add: #ffd166; --wash: #1d313a;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0e171c; --panel: #16232a; --ink: #e4edf0; --muted: #94a8b0; --line: #29404a;
-  --accent: #4cc3d3; --accent-ink: #06222a; --gain: #5fcf97; --loss: #ff8b7d; --warn: #e6b34d; --wash: #1d313a;
+  --accent: #4cc3d3; --accent-ink: #06222a; --gain: #5fcf97; --loss: #ff8b7d; --warn: #e6b34d; --add: #ffd166; --wash: #1d313a;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -31,6 +31,13 @@ p { margin: 0; } code { font-family: var(--f-mono); font-size: 13px; background:
 .badge { display: inline-block; font-family: var(--f-mono); font-size: 12px; padding: 4px 9px; border-radius: 4px; background: var(--wash); color: var(--muted); }
 .badge.demo { background: var(--loss); color: var(--panel); font-weight: 500; }
 .badge.ok { color: var(--gain); }
+/* Thinking of buying? The question on the left, the answer on the right, the figures under the question. */
+#buy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto 1fr; gap: 14px 36px; } #buy[hidden] { display: none; }
+.buy-fields { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 10px; margin-top: 12px; } .buy-say { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+#buy-out p { font-size: 15px; max-width: 62ch; overflow-wrap: anywhere; } #buy-out .buy-title { margin-bottom: 6px; font: 700 22px/1.2 var(--f-display); } .buy-title.bad { color: var(--loss); } .buy-title.good { color: var(--gain); }
+#buy-acts:empty, #buy-facts:empty { display: none; }
+#buy-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin: 0; } #buy-facts dt { font-size: 13px; color: var(--muted); } #buy-facts dd { margin: 0; font-family: var(--f-mono); font-size: 14px; }
+@media (max-width: 820px) { #buy { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 12px; } .buy-say { grid-column: 1; grid-row: auto; } }
 /* The band: the same deep teal in both themes, with the tabs and, on Portfolio, where you stand. */
 .band { background: #0b3f48; color: #fff; padding-block: 12px 22px; }
 .band-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 24px; }
@@ -43,6 +50,15 @@ p { margin: 0; } code { font-family: var(--f-mono); font-size: 13px; background:
 .sum-say { flex: 1.2 1 380px; min-width: 0; }
 .sum-facts { flex: 1 1 380px; min-width: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 14px 20px; }
 .sum-fact dt, .sum-fact .sum-sub { font: 400 13px/1.5 var(--f-body); color: #b9d6db; } .sum-fact dd { margin: 0; font: 700 24px/1.25 var(--f-display); }
+/* On a phone the answer, the box and the first bar share the first screen. */
+@media (max-width: 560px) {
+  .band { padding-block: 8px 14px; } #summary { margin-top: 14px; gap: 14px; } #summary p { margin-top: 6px; font-size: 15px; line-height: 1.45; } #summary h2 { font-size: 28px; }
+  .sum-say, .sum-facts { flex: 1 1 100%; } .sum-facts { display: flex; justify-content: space-between; gap: 10px; } .sum-fact dd { font-size: 20px; } .sum-fact dt, .sum-fact .sum-sub { font-size: 12px; } .sum-unit { display: none; }
+  .band .data-row { margin: 12px 0 0; gap: 8px; } .band .badge { padding: 4px 7px; }
+  .wrap { gap: 12px; padding-top: 12px; } .tabpanel { gap: 12px; } .toast:empty { margin-bottom: -12px; }
+  #buy, #balance { padding: 14px 16px; } #buy h2, #balance h2 { font-size: 18px; } .buy-fields { gap: 8px; margin-top: 8px; } #buy-out p { font-size: 14px; }
+  #balance .key { margin-left: 0; } #balance .bars { margin-top: 4px; } #balance h3 { margin-top: 6px; }
+}
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-left: -10px; }
 .tab { font: inherit; font-weight: 600; background: transparent; color: #cfe4e8; border: 0; border-bottom: 3px solid transparent; padding: 11px 10px; cursor: pointer; }
 .tab[aria-selected="true"] { color: #fff; border-bottom-color: #fff; }
@@ -108,7 +124,7 @@ details ul { margin: 8px 0 12px; padding-left: 20px; display: flex; flex-directi
 .empty { color: var(--muted); padding: 14px 0; }
 /* balance bars */
 .bars { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 18px; }
-.bar-row { display: grid; grid-template-columns: 100px minmax(0, 1fr) 54px 32px; gap: 8px; align-items: center; font-size: 14px; min-height: 30px; }
+.bar-row { display: grid; grid-template-columns: 100px minmax(0, 1fr) 60px 32px; gap: 8px; align-items: center; font-size: 14px; min-height: 30px; }
 .bar-label { overflow-wrap: anywhere; }
 .bar-track { height: 20px; background: var(--wash); border-radius: 0 4px 4px 0; overflow-x: clip; } .bar-in { position: relative; height: 100%; }
 .bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 0 4px 4px 0; }
@@ -116,6 +132,10 @@ details ul { margin: 8px 0 12px; padding-left: 20px; display: flex; flex-directi
 .margin-fields { margin-top: 12px; }
 .bar-band { position: absolute; top: -3px; bottom: -3px; border: 2px dashed var(--ink); border-radius: 3px; pointer-events: none; }
 .bar-limit { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+/* A purchase being tried: its own piece, a gap away from what is held. */
+.bar-buy { position: absolute; top: 0; bottom: 0; min-width: 4px; background: var(--add); border-left: 2px solid var(--panel); border-radius: 0 4px 4px 0; box-sizing: border-box; }
+.bar-was { display: block; font: 400 12px/1.2 var(--f-body); color: var(--muted); white-space: nowrap; }
+.bar-key { margin-top: 6px; max-width: none; } .key { display: inline-block; margin-left: 8px; } .key-buy { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; background: var(--add); vertical-align: -1px; }
 .bar-val { text-align: right; font-family: var(--f-mono); } .bar-note { font-size: 13px; color: var(--loss); font-weight: 600; }
 .flags { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .flags li { border-left: 3px solid var(--warn); padding: 3px 0 3px 10px; font-size: 14px; }

@@ -32,6 +32,18 @@
 
   <!-- PORTFOLIO -->
   <section id="p-portfolio" class="tabpanel" role="tabpanel" aria-labelledby="t-portfolio">
+    <section class="panel" id="buy" aria-labelledby="buy-h" hidden>
+      <div class="buy-ask">
+        <h2 id="buy-h">Thinking of buying?</h2>
+        <div class="buy-fields">
+          <div class="field"><label for="buy-t">Stock or fund</label><input id="buy-t" type="text" list="tickers" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAPL"></div>
+          <div class="field"><label for="buy-amt">Dollars</label><input id="buy-amt" type="number" min="0" step="any" inputmode="decimal" placeholder="1000"></div>
+          <div class="field"><label for="buy-fund">Pay with</label><select id="buy-fund"><option value="cash">Cash</option><option value="new">New money</option></select></div>
+        </div>
+      </div>
+      <div class="buy-say"><div id="buy-out" role="status"></div><div id="buy-acts" class="row-actions"></div></div>
+      <dl id="buy-facts"></dl>
+    </section>
     <div class="panel" id="balance"></div>
     <div id="setup"></div>
     <details class="panel sec" id="sec-holdings">

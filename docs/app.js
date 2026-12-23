@@ -366,7 +366,7 @@
     var b = $("data-badge");
     renderFilBadge(); renderEtfBadge();
     if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Press Get real prices, or load a file under Prices and data."; return; }
-    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: these prices are made up. Press Get real prices."; return; }
+    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: made-up prices"; return; }
     var age = daysSince(DATA.asOf), kept = Object.keys(DATA.tickers).filter(function (t) { return DATA.tickers[t].kept; }).map(function (t) { return t + " (" + DATA.tickers[t].date + ")"; });
     renderFilBadge();
     b.className = "badge" + (age != null && age <= 4 ? " ok" : "");
@@ -503,10 +503,18 @@
       (kept.length ? " Older prices kept: " + kept.map(function (t) { return t + " from " + b.tickers[t].date + " (" + why[t] + ")"; }).join(", ") + "." : "") +
       (got.noDivs ? " " + PP.name + " didn't send dividends, so past returns leave them out." : "");
   }
+  function showPrices() { if (!pr.run) openPrices().then(function () { if (pr.open) renderPrices(); }); }
+  /* Opens the panel with t among "Others you are considering". A held ticker is on its list already. */
+  function addPrice(t) {
+    var x = state.prices || (state.prices = { sectors: {}, funds: {}, extra: [] });
+    if (t !== "SPY" && heldTickers().indexOf(t) < 0 && x.extra.indexOf(t) < 0) { x.extra.push(t); saveState(); }
+    pr.open = true; pr.armed = false; if (!pr.run) pricesMsg(""); renderPrices(); showPrices();
+    $("prices-panel").scrollIntoView({ block: "start" }); ($("pp-key") || $("pp-extra")).focus({ preventScroll: true });
+  }
   function bindPrices() {
     $("get-prices").addEventListener("click", function () {
       pr.open = !pr.open; pr.armed = false; if (!pr.run) pricesMsg(""); renderPrices();
-      if (pr.open && !pr.run) openPrices().then(function () { if (pr.open) renderPrices(); });
+      if (pr.open) showPrices();
     });
     var el = $("pp-body"), typed = function () { return state.prices || (state.prices = { sectors: {}, funds: {}, extra: [] }); };
     el.addEventListener("click", function (e) {
@@ -1021,10 +1029,13 @@
   var BAR_TOP = 1;
   function barTop(ws) { return clamp(Math.ceil(Math.max.apply(null, ws) * 11) / 10, 0.1, 1); }
   /* g = a target range { lo, hi } in percent, or null. Drawn as a dashed band over the track; a missing end runs to 0 or 100. */
-  function bar(label, w, limit, over, g) {
+  /* was = the weight before a purchase being tried, or null. The purchase is its own piece at the end of the bar. */
+  function bar(label, w, limit, over, g, was) {
     var band = g && (g.lo != null || g.hi != null) ? (function () { var a = g.lo == null ? 0 : g.lo, b = g.hi == null ? 100 : g.hi; return '<div class="bar-band" style="left:' + a + "%;width:" + (b - a) + '%" title="target ' + a + "\u2013" + b + '%"></div>'; })() : "";
-    return '<div class="bar-row"><div class="bar-label">' + esc(label) + '</div><div class="bar-track"><div class="bar-in" style="width:' + 100 / BAR_TOP + '%"><div class="bar-fill' + (over ? " over" : "") + '" style="width:' + clamp(w * 100, 0, 100) + '%"></div>' + band +
-      (limit ? '<div class="bar-limit" style="left:' + clamp(limit * 100, 0, 100) + '%" title="limit"></div>' : "") + '</div></div><div class="bar-val">' + pct(w) + '</div><div class="bar-note">' + (over ? "over" : "") + "</div></div>";
+    var end = clamp(w * 100, 0, 100), old = was == null ? end : clamp(was * 100, 0, end), red = over ? " over" : "";
+    return '<div class="bar-row"><div class="bar-label">' + esc(label) + '</div><div class="bar-track"><div class="bar-in" style="width:' + 100 / BAR_TOP + '%"><div class="bar-fill' + red + '" style="width:' + old + '%"></div>' +
+      (was == null ? "" : '<div class="bar-buy" style="left:' + old + "%;width:" + (end - old) + '%"></div>') + band +
+      (limit ? '<div class="bar-limit" style="left:' + clamp(limit * 100, 0, 100) + '%" title="limit"></div>' : "") + '</div></div><div class="bar-val">' + pct(w) + (was == null ? "" : '<span class="bar-was">' + (was > 0 ? "was " + pct(was) : "new") + "</span>") + '</div><div class="bar-note">' + (over ? "over" : "") + "</div></div>";
   }
   /* Stocks inside your funds: the ten largest (and any over the limit), then each held fund's date. */
   function throughHtml(d, L) {
@@ -1045,17 +1056,23 @@
   /* The holdings that are more than an empty row from Add holding. */
   function filled() { return state.holdings.filter(function (h) { return h.t || +h.sh || +h.cost || +h.ovr; }); }
   function renderBalance() {
-    var d = derive(), L = state.limits, el = $("balance");
+    var d = derive(), L = state.limits, el = $("balance"), b = renderBuy(d), e = b ? b.e : d;   // e: with the purchase, for the bars only
     renderSummary(d); el.hidden = !filled().length; $("n-holdings").textContent = filled().length || "";
     if (!d.rows.length) { el.innerHTML = "<h2>Balance check</h2><p class=\"empty\">Add holdings to see how they sit against " + mine() + "limits.</p>"; return; }
     var anyBand = d.rows.some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; }) || Object.keys(d.sectorTgt).length > 0;
-    var h = "<h2>Balance check</h2><p class=\"small-note\" style=\"margin-top:6px\">The line across each bar is " + mine() + "limit." + (anyBand ? " Dashed box = your target range." : "") + "</p>";
+    var h = "<h2>Balance check</h2><p class=\"small-note bar-key\">The line across each bar is " + mine() + "limit." + (anyBand ? " Dashed box = your target range." : "") +
+      (b ? ' <span class="key"><span class="key-buy"></span>Your purchase. It is on the bars only.</span>' : "") + "</p>";
     var ends = function (g) { return !g || (g.lo == null && g.hi == null) ? 0 : (g.hi == null ? g.lo : g.hi) / 100; };
-    BAR_TOP = barTop([L.maxStock / 100, L.maxSector / 100].concat(d.stocks.map(function (x) { return x.w; }), Object.keys(d.sectors).map(function (k) { return d.sectors[k]; }), d.rows.map(function (r) { return ends(r.tgt); }), Object.keys(d.sectorTgt).map(function (k) { return ends(d.sectorTgt[k]); })));
-    h += "<div class=\"grid even\"><div><h3>By stock</h3><div class=\"bars\">" + d.stocks.slice().sort(function (a, b) { return b.w - a.w; }).map(function (s) { return bar(s.name || "?", s.w, L.maxStock / 100, overStock(s.w, L.maxStock), (s.rows.filter(function (r) { return r.tgt.lo != null || r.tgt.hi != null; })[0] || s.rows[0]).tgt); }).join("") + "</div>";
+    BAR_TOP = barTop([L.maxStock / 100, L.maxSector / 100].concat(e.stocks.map(function (x) { return x.w; }), Object.keys(e.sectors).map(function (k) { return e.sectors[k]; }), d.rows.map(function (r) { return ends(r.tgt); }), Object.keys(d.sectorTgt).map(function (k) { return ends(d.sectorTgt[k]); })));
+    // What the purchase adds to comes first, so it is in view however many bars there are.
+    var was = function (now, old) { return b && now > old + 1e-9 ? old : null; }, first = function (x, y) { return (y.was != null) - (x.was != null) || y.w - x.w; };
+    var stocks = e.stocks.map(function (s) { var o = stockOf(d, s.t); return { s: s, w: s.w, was: b && sameStock(s.t, b.t) ? was(s.w, o ? o.w : 0) : null }; }).sort(first);
+    h += "<div class=\"grid even\"><div><h3>By stock</h3><div class=\"bars\">" + stocks.map(function (x) {
+      var s = x.s; return bar(s.name || "?", s.w, L.maxStock / 100, overStock(s.w, L.maxStock), (s.rows.filter(function (r) { return r.tgt.lo != null || r.tgt.hi != null; })[0] || s.rows[0]).tgt, x.was);
+    }).join("") + "</div>";
     // Held sectors, then targeted sectors you do not hold (at 0%), so every target has a bar to show against.
-    var secs = Object.keys(d.sectors).concat(Object.keys(d.sectorTgt).filter(function (s) { return !(s in d.sectors); })).sort(function (a, b) { return (d.sectors[b] || 0) - (d.sectors[a] || 0); });
-    h += "</div><div><h3>By sector</h3><div class=\"bars\">" + secs.map(function (s) { return bar(s, d.sectors[s] || 0, L.maxSector / 100, s !== "Unknown" && d.sectors[s] > L.maxSector / 100, d.sectorTgt[s]); }).join("") + "</div>";
+    var secs = Object.keys(e.sectors).concat(Object.keys(e.sectorTgt).filter(function (s) { return !(s in e.sectors); })).map(function (s) { var w = e.sectors[s] || 0; return { s: s, w: w, was: was(w, d.sectors[s] || 0) }; }).sort(first);
+    h += "</div><div><h3>By sector</h3><div class=\"bars\">" + secs.map(function (x) { return bar(x.s, x.w, L.maxSector / 100, x.s !== "Unknown" && x.w > L.maxSector / 100, e.sectorTgt[x.s], x.was); }).join("") + "</div>";
     if ((+state.cash) > 0) h += "<p class=\"small-note\">Cash is " + pct((+state.cash) / d.base) + " of the portfolio and counts as zero volatility.</p>";
     h += "</div></div>" + throughHtml(d, L);
     var lim = d.flags.filter(function (f) { return f.k !== "filing" && f.k !== "rule" && !isTargetFlag(f); }), fl = d.flags.filter(function (f) { return f.k === "filing" || f.k === "rule"; }), tg = d.flags.filter(isTargetFlag);
@@ -1118,8 +1135,8 @@
       }
       html = '<div class="sum-say"><h2 id="sum-h" tabindex="-1">' + say + "</h2>" + more.map(function (m) { return "<p>" + esc(m) + "</p>"; }).join("") + "</div>" +
         (d.invested > 0 ? '<dl class="sum-facts">' + fact("Portfolio", usd(d.total), d.margin.loan > 0 ? usd(d.margin.loan) + " margin loan" : (+state.cash > 0 ? usd(+state.cash) : "nothing") + " in cash") +
-          fact("Typical swing in a year", d.pv == null ? "n/a" : pct(d.pv), "limit " + L.volBudget + "%") +
-          fact("Acts like", d.effN == null ? "n/a" : d.effN.toFixed(1) + (d.effN.toFixed(1) === "1.0" ? " holding" : " holdings"), "you own " + held) + "</dl>" : "");
+          fact("Yearly swing", d.pv == null ? "n/a" : pct(d.pv), "limit " + L.volBudget + "%") +
+          fact("Acts like", d.effN == null ? "n/a" : d.effN.toFixed(1) + '<span class="sum-unit">' + (d.effN.toFixed(1) === "1.0" ? " holding" : " holdings") + "</span>", "you own " + held) + "</dl>" : "");
     }
     // Redrawn only when it changes: a click that starts by leaving an edited box would otherwise lose its button.
     if (el.getAttribute("data-html") !== html) { el.innerHTML = html; el.setAttribute("data-html", html); }
@@ -1131,6 +1148,94 @@
         openSec("sec-holdings"); if (!state.holdings.length) addRow();
         var rows = $("holdings").querySelectorAll('[data-f="t"]'); rows[rows.length - 1].focus();
       } else if (e.target.id === "sum-example") { loadExample(); if (document.activeElement === document.body) $("sum-h").focus(); }
+    });
+  }
+
+  /* ============ thinking of buying? ============ */
+  /* What is typed in the box. Kept in memory only: nothing here is saved. fund: "" until picked, then "cash" or "new". */
+  var buy = { t: "", amt: "", fund: "" };
+  /* The portfolio after buying n shares, and which broken limits speak against it: those Decide would count, before or after,
+     and any other limit the purchase breaks or makes worse. A swing that the purchase lowers doesn't count. */
+  function tryBuy(d, t, n, fund) {
+    var ix = rowsOf(state.holdings, t), tx = ix.filter(function (i) { return state.holdings[i].acct !== "ira"; });
+    var a = applyChanges(state.holdings, state.cash, state.margin, [{ t: t, side: "buy", shares: n, funding: fund, row: (tx.length ? tx : ix)[0] }]);
+    var e = evaluate({ holdings: a.holdings, cash: a.cash, iraCash: a.iraCash, margin: a.margin, limits: state.limits, strategy: state.strategy, starting: !!state.setup });
+    var L = state.limits, me = tickerOf(e, t), id = function (f) { return [f.k, f.t, f.t2, f.s, (f.ts || []).slice().sort().join()].join("|"); }, old = {};
+    brokenLimits(d).forEach(function (f) { old[id(f)] = timesOver(f, d, L); });
+    var against = function (f) { return f.k === "vol" ? !(d.pv != null && e.pv < d.pv) : countsFor(f, t, me.sector) || !(id(f) in old) || timesOver(f, e, L) > old[id(f)] + 1e-9; };
+    var why = brokenLimits(e).filter(against).map(function (f) { return f.k === "margin" ? "Your margin loan would be in a margin call." : f.msg.replace(/ (is|add up to) (?=-?[\d.]+%)/, function (m, v) { return " would " + (v === "is" ? "be" : v) + " "; }); });
+    if (!why.length) why = brokenLimits(d).filter(function (f) { return f.k !== "vol" && countsFor(f, t, me.sector); }).map(function (f) { return f.msg; });
+    return { t: t, n: n, e: e, cash: a.cash, notes: a.notes, me: me, why: why };
+  }
+  /* Most whole shares, up to n, that nothing speaks against. */
+  function mostThatFit(d, t, n, fund) {
+    var lo = 0, hi = n;
+    while (hi - lo > 1) { var m = Math.floor((lo + hi) / 2); if (tryBuy(d, t, m, fund).why.length) hi = m; else lo = m; }
+    return lo;
+  }
+  function buyPrice(t) {
+    var h = state.holdings[rowsOf(state.holdings, t)[0]], x = DATA && Object.prototype.hasOwnProperty.call(DATA.tickers, t) ? DATA.tickers[t] : null;
+    return h && +h.ovr > 0 ? +h.ovr : x && x.close > 0 ? x.close : h && +h.cost > 0 ? +h.cost : 0;
+  }
+  function buyFund() { return buy.fund || (+state.cash > 0 ? "cash" : "new"); }
+  /* Draws the verdict and returns the purchase for the bars, or null when there is none to show. */
+  function renderBuy(d) {
+    var t = buy.t.trim().toUpperCase(), amt = +buy.amt > 0 ? +buy.amt : 0, fund = buyFund(), r = null, title = "", lvl = "", text = [], list = [], btn = [], facts = [];
+    $("buy").hidden = !(d.invested > 0); $("buy-fund").value = fund;
+    var ok = /^[A-Z0-9][A-Z0-9.\-]{0,9}$/.test(t), price = ok ? buyPrice(t) : 0, n = price > 0 ? Math.floor(amt / price + 1e-9) : 0;
+    if (!(d.invested > 0)) return null;
+    if (!t) text.push("Pick a stock or fund and an amount. Nothing is bought or saved.");
+    else if (!ok) text.push("Type a ticker symbol, such as AAPL.");
+    else if (!(price > 0)) { title = "No price for " + t + " yet."; text.push("The app can't check a purchase without one."); btn.push(["buy-price", "Get a price for " + t]); }
+    else if (!amt) text.push(t + " is " + usd2(price) + " a share. Type an amount in dollars.");
+    else if (!n) { title = "Not enough for one share."; text.push("One share of " + t + " is " + usd2(price) + ". This counts whole shares, as Decide does."); }
+    else {
+      r = tryBuy(d, t, n, fund);
+      var L = state.limits, s0 = stockOf(d, t), s1 = stockOf(r.e, t), w0 = s0 ? s0.w : 0, OF = r.e.base !== r.e.total ? " of your equity" : " of the portfolio", fit = 0;
+      // The list below names the new weight when the stock's own limit is the reason, so then say only where it is now.
+      var own = r.why.some(function (m) { return m.indexOf(s1.name + " would be ") === 0; });
+      text.push(s1.name + (own ? (w0 > 0 ? " is " + pct(w0) + OF + " now" : " isn't held now") : w0 > 0 ? " would go from " + pct(w0) + " to " + pct(s1.w) + OF : " would start at " + pct(s1.w) + OF) + ".");
+      if (r.why.length) {
+        lvl = "bad"; fit = n > 1 && !tryBuy(d, t, 1, fund).why.length ? mostThatFit(d, t, n, fund) : 0; list = r.why;
+        title = fit ? "Too much. Up to " + count(fit, "share fits", "shares fit") + "." : "Do not add. There is no room.";
+        if (fit) text.push(count(fit, "share is", "shares are") + " about " + usd(fit * price) + ".");
+        else if (fund === "cash" && d.pv != null && d.pv > L.volBudget / 100 && !tryBuy(d, t, n, "new").why.length) text.push("Spending cash on it raises the swing; new money would lower it.");
+      } else {
+        var left = brokenLimits(r.e), vol = left.filter(function (f) { return f.k === "vol"; }).length, others = left.length - vol, gaps = [];
+        if (r.me.sector === "Unknown") gaps.push("your sector limit, because the app doesn't know its sector");
+        if (r.e.pv == null || r.me.vol == null) gaps.push("the swing and what it moves with, because there is no price history");
+        lvl = "good"; title = "This fits " + (gaps.length ? "the limits that could be checked" : mine() + "limits") + (vol ? ", and lowers the swing" : "") + ".";
+        if (gaps.length) text.push("Not checked: " + gaps.join("; ") + ".");
+        if (vol) text.push("At " + pct(r.e.pv) + " a year, the swing is still over " + mine() + L.volBudget + "% limit.");
+        if (others) text.push(others === 1 ? "The limit you're already over doesn't get worse." : "The " + others + " limits you're already over don't get worse.");
+      }
+      r.notes.forEach(function (x) { text.push(x.msg); });
+      var had = {}; d.flags.filter(isTargetFlag).forEach(function (f) { had[f.t + "|" + f.s] = 1; });
+      r.e.flags.filter(function (f) { return f.k === "drift" && !had[f.t + "|" + f.s] && / over your /.test(f.msg); }).forEach(function (f) { text.push(f.msg.replace(" is ", " would be ")); });
+      var go = function (a, b) { return a === b ? a : a + " \u2192 " + b; }, p = function (x) { return x == null ? "n/a" : pct(x); }, N = function (x) { return x == null ? "n/a" : x.toFixed(1); };
+      facts = [["Buys", count(n, "share") + ", " + usd(n * price)], ["Yearly swing", go(p(d.pv), p(r.e.pv))], ["Acts like", go(N(d.effN), N(r.e.effN))], ["Cash", go(usd(+state.cash || 0), usd(r.cash))]];
+      btn.push(["buy-full", "See the full comparison"]);
+    }
+    if (t || buy.amt) btn.push(["buy-clear", "Clear"]);
+    var html = (title ? '<p class="buy-title ' + lvl + '">' + esc(title) + "</p>" : "") + "<p>" + esc(text.join(" ")) + "</p>" + (list.length ? '<ul class="flags">' + list.map(function (m) { return '<li class="bad">' + esc(m) + "</li>"; }).join("") + "</ul>" : "");
+    var acts = btn.map(function (x) { return '<button class="btn ghost small" id="' + x[0] + '" type="button">' + esc(x[1]) + "</button>"; }).join("");
+    var dl = facts.map(function (f) { return "<div><dt>" + f[0] + "</dt><dd>" + esc(f[1]) + "</dd></div>"; }).join("");
+    // Redrawn only when something changed, so a click that ends typing isn't lost and nothing is read out twice.
+    [["buy-out", html], ["buy-acts", acts], ["buy-facts", dl]].forEach(function (x) { var el = $(x[0]); if (el.buyHtml !== x[1]) { el.buyHtml = x[1]; el.innerHTML = x[1]; } });
+    return r;
+  }
+  function bindBuy() {
+    var el = $("buy"), read = function (e) { var k = { "buy-t": "t", "buy-amt": "amt", "buy-fund": "fund" }[e.target.id]; if (k && buy[k] !== e.target.value) { buy[k] = e.target.value; renderBalance(); } };
+    el.addEventListener("input", read); el.addEventListener("change", read);
+    el.addEventListener("click", function (e) {
+      var t = buy.t.trim().toUpperCase();
+      if (e.target.id === "buy-clear") { buy = { t: "", amt: "", fund: buy.fund }; $("buy-t").value = $("buy-amt").value = ""; renderBalance(); $("buy-t").focus(); }
+      else if (e.target.id === "buy-price") addPrice(t);
+      else if (e.target.id === "buy-full") {
+        tc.rows = tc.rows.filter(function (r) { return r.t.trim() && !r.box; });
+        tc.rows.push(Object.assign(tcBlank(), { t: t, amt: String(Math.floor(+buy.amt / buyPrice(t) + 1e-9)), fund: buyFund(), box: true }));
+        renderChanges(); openSec("sec-changes"); $("sec-changes").scrollIntoView({ block: "start" }); $("sec-changes").querySelector("summary").focus({ preventScroll: true });
+      }
     });
   }
 
@@ -1668,16 +1773,18 @@
     var s = c.s, d = c.d, x = throughOf(d.through, s.ticker), stock = Math.max(0, s.maxw * d.base - (x ? x.total * d.base : s.held));
     return s.sector === "Unknown" ? stock : Math.min(stock, Math.max(0, state.limits.maxSector / 100 * d.base - (d.sectors[s.sector] || 0) * d.base));
   }
+  /* Is this flag a broken limit that a stock counts toward? The swing and a margin call are everyone's. */
+  function countsFor(f, t, sector) {
+    if (f.k === "stock" || f.k === "through" || f.k === "corr" || f.k === "cluster") return flagIsFor(f, t);
+    return f.k === "sector" ? f.s === sector : f.k === "margin" ? f.lvl === "bad" : f.k === "vol";
+  }
   /* Would buying more keep every balance limit met? Worked out each time it is shown, so it follows the holdings and limits.
      Returns { leaf, a: the answer, broken: flags, eased: the swing's flag if this buy lowers it, sh: whole shares that fit }.
      broken is only what this stock counts toward: review points, targets and filing flags are not limits. */
   function addCheck(c) {
     var s = c.s;
     if (!(s.price > 0)) return { leaf: "L_noprice", a: "Can't tell without a price", broken: [], eased: null, sh: 0 };
-    var eased = null, broken = c.d.flags.filter(function (f) {
-      if (f.k === "stock" || f.k === "through" || f.k === "corr" || f.k === "cluster") return flagIsFor(f, s.ticker);
-      return f.k === "sector" ? f.s === s.sector : f.k === "margin" ? f.lvl === "bad" : f.k === "vol";
-    });
+    var eased = null, broken = c.d.flags.filter(function (f) { return countsFor(f, s.ticker, s.sector); });
     // A buy that lowers the swing is one way to fix it, so then the swing doesn't count against it.
     var vol = broken.filter(function (f) { return f.k === "vol"; })[0];
     if (vol) {
@@ -2990,7 +3097,7 @@
     bindTips(); bindChanges(); bindGuide();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
     if (!filled().length) openSec("sec-holdings");
-    bindSummary(); showTab(location.hash.slice(1));
+    bindSummary(); bindBuy(); showTab(location.hash.slice(1));
     started = true; if (exWait) loadExample();
   });
 })();
