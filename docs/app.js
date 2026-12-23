@@ -1355,7 +1355,6 @@
       rows.map(function (r) { return '<tr data-k="' + esc(r.k) + '"' + (r.wt === "fit" ? ' class="tc-fit"' : "") + '><th scope="row"' + (r.tip ? ' data-tip="' + r.tip + '"' : "") + ">" + esc(r.label) + '</th><td class="num before">' + esc(r.b) + '</td><td class="num after">' + esc(r.a) + '</td><td class="mark ' + tcMarkCls(r.mark) + '">' + r.mark + "</td></tr>"; }).join("") + "</tbody></table></div>" +
       '<p class="small-note">The shaded rows are how the change fits your strategy. The rest are ordered for a ' + first + " horizon (" + tcMonths(mo) + "). Each mark compares one measure on its own; weighing them is your call. Sale proceeds repay any margin loan first, then go to cash." + (a.iraCash > 0 && e0.margin.loan > 0 ? " Money from an IRA sale stays in cash: an IRA can't repay the loan." : "") + farNote(mo) + "</p>" + pos;
   }
-  function bindLenses() { $("lenses").addEventListener("toggle", function (e) { var id = e.target.getAttribute && e.target.getAttribute("data-lens"); if (id) lensOpen[id] = e.target.open; }, true); }
   function bindChanges() {
     var el = $("tchanges"); if (!el) return;
     var onEdit = function (e) {
@@ -1509,12 +1508,13 @@
     if (a.pass !== b.pass) return a.pass > b.pass ? "better" : "worse";
     return a.rules.every(function (r, i) { return r.status === b.rules[i].status; }) ? "same" : "shown";
   }
-  var lensOpen = {};
   function renderLenses() {
     var el = $("lenses"), ls = lensesOn(), h = '<h2 data-tip="lens">Investor lenses</h2>';
     if (!Array.isArray(window.LENSES)) { el.innerHTML = h + '<p class="empty">The rules in lenses.js did not load. If you just edited that file, look for a missing comma, quote or bracket.</p>'; return; }
     if (!ls.length) { el.innerHTML = h + '<p class="empty">Every lens is switched off in lenses.js.</p>'; return; }
-    var d = derive();
+    // Read which sections are open from the page itself: the browser's toggle event comes too late for a redraw in the same instant.
+    var d = derive(), lensOpen = {};
+    el.querySelectorAll("details[data-lens]").forEach(function (x) { lensOpen[x.getAttribute("data-lens")] = x.open; });
     el.innerHTML = h + '<p class="small-note" style="margin:6px 0 12px">How your portfolio compares with known investing styles, rule by rule. The rules are simplified versions of each style, with numbers you can edit in docs/lenses.js. They are not advice, and not what these investors hold or would do. Lenses never change your limits or targets.' + (FIL && !FIL.sample ? "" : " Rules about companies need your own out/filings.json, from scripts/fetch_filings.py.") + "</p>" +
       ls.map(function (l) {
         var x = checkLens(l, d);
@@ -2778,7 +2778,7 @@
   bindSetup(); renderSetup(); bindLimits();
   bindStrategy(); bindSplits();
   Promise.all([loadData(), loadFilings(), loadEtf()]).then(function () {
-    bindTips(); bindChanges(); bindLenses();
+    bindTips(); bindChanges();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
   });
