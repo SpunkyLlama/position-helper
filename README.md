@@ -95,6 +95,9 @@ Import CSV updates your holdings from a file. It reads this app's own export and
 - **Left out, with the reason:** cash and money market funds, totals, options and short positions.
 - **Undo import** puts your holdings back until you reload or import again.
 - An empty portfolio imports this app's own CSV straight away.
+- **A row with more values than the header has columns** is left out, because a comma inside a number (`1,012.5`) would shift every value after it.
+
+**Bring in your holdings**, under the Import CSV button, is for people whose AI app is connected to Robinhood. It gives you a prompt to copy and a box for the answer, which goes through the same preview. The app itself never contacts Robinhood or the AI app. Read its warnings first: your holdings go through the AI company, Robinhood says a connected app can read all your Robinhood accounts, and connecting also sets up an account the AI can trade in. The steps are based on Robinhood's help pages as of December 2026 and have not been tried with a real connection. For any other broker, download the positions file and use Import CSV.
 
 ## Backup and restore (Portfolio tab)
 

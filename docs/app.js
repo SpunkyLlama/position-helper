@@ -2383,6 +2383,7 @@
       if (/\*\*$|^CASH\b|MONEY MARKET/.test(t)) { cash = true; skip(r, "cash or a money market fund"); return; }
       if (!/^[A-Z0-9^][A-Z0-9.\-\/=^]{0,14}$/.test(t)) { skip(r, "not a ticker"); return; }
       if (sh != null && +sh < 0) { skip(r, "a short position"); return; }
+      if (r.c.slice(f.head.length).some(Boolean)) { skip(r, "more values than the header has columns, so a number may have a comma in it"); return; }
       t = imTicker(t, holdings); if (sh != null) v.sh = sh;
       var c = imNum(get(r, "cost")), total = map.cost == null ? imNum(get(r, "total")) : null;
       if (total != null && +sh > 0) c = String(+(+total / +sh).toFixed(6));
@@ -2468,18 +2469,36 @@
   var rs = null, rsUndo = null;   // the same for a backup: at most one of the two previews is open
   function importCSV(file) {
     var fr = new FileReader();
-    fr.onload = function () {
-      var text = String(fr.result), p = planImport(state.holdings, text);
-      if (p.error) { toast(p.error); return; }
-      im = { name: file.name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = rs = rsUndo = null;
-      if (!state.holdings.length && p.own && !p.skipped.length && p.add.length) {
-        state.holdings = mergeImport([], p).map(function (x) { return x[1]; }); im = null; renderImport(); saveState(); renderAll();
-        toast("Imported " + p.add.length + " holdings." + (p.badRole ? " " + p.badRole + (p.badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (p.badRole === 1 ? "it was" : "they were") + " left blank." : ""));
-        return;
-      }
-      renderImport();
-    };
+    fr.onload = function () { var bad = importText(file.name, String(fr.result), false); if (bad) toast(bad); };
     fr.readAsText(file);
+  }
+  /* Opens the preview and returns "", or says why it can't. look: always show the preview, even into an empty portfolio. */
+  function importText(name, text, look) {
+    var p = planImport(state.holdings, text);
+    if (p.error) return p.error;
+    im = { name: name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = rs = rsUndo = null;
+    if (!look && !state.holdings.length && p.own && !p.skipped.length && p.add.length) {
+      state.holdings = mergeImport([], p).map(function (x) { return x[1]; }); im = null; renderImport(); saveState(); renderAll();
+      toast("Imported " + p.add.length + " holdings." + (p.badRole ? " " + p.badRole + (p.badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (p.badRole === 1 ? "it was" : "they were") + " left blank." : ""));
+      return "";
+    }
+    renderImport(); return "";
+  }
+  /* The guide beside Import CSV. The prompt is the same for everyone: nothing the user typed goes into it. */
+  var GUIDE_PROMPT = ["List the stock and ETF positions in all my Robinhood accounts, as CSV text in one code block, starting with exactly this line:", "", "ticker,shares,cost,acquired,account", "",
+    "- One row for each ticker in each account.", "- shares: the exact number, including fractions.", "- cost: the average cost of one share in dollars, not the total.",
+    "- acquired: the purchase date as YYYY-MM-DD, only if Robinhood shows one date for the whole position.", "- account: taxable, or ira for any retirement account.",
+    "- No account numbers or account names anywhere in your answer.", "- No dollar signs, and no commas inside numbers.", "- Leave out options, crypto, cash and short positions.",
+    "- If Robinhood doesn't show a value, leave it blank. Don't guess, estimate or fill it in from memory.", "- Only read. Do not place, change or cancel any order.", "",
+    "After the code block, say how many rows there are for each kind of account. If you can't read my positions, say so and don't write any rows."].join("\n");
+  function bindGuide() {
+    $("guide-prompt").textContent = GUIDE_PROMPT;
+    $("guide-copy").addEventListener("click", function () { copyText(GUIDE_PROMPT, "Prompt copied."); });
+    $("guide-read").addEventListener("click", function () {
+      var box = $("guide-text"), text = box.value.replace(/^[ \t]*```.*$/gm, ""), bad = text.trim() ? importText("pasted holdings", text, true) : "Paste the AI app's answer first.";
+      $("guide-msg").textContent = bad; if (bad) { box.focus(); return; }
+      box.value = ""; $("import-box").scrollIntoView({ block: "nearest" });
+    });
   }
   function applyImport() {
     var old = state.holdings, before = { holdings: JSON.stringify(old), pick: state.pick }, picked = old[+state.pick], p = im.plan, name = im.name;
@@ -2784,7 +2803,7 @@
   bindSetup(); renderSetup(); bindLimits();
   bindStrategy(); bindSplits();
   Promise.all([loadData(), loadFilings(), loadEtf()]).then(function () {
-    bindTips(); bindChanges();
+    bindTips(); bindChanges(); bindGuide();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
   });

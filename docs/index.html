@@ -62,6 +62,25 @@
             <label class="btn ghost small filebtn" for="restore-file">Restore backup</label>
             <input id="restore-file" type="file" accept=".json,application/json" hidden>
           </div>
+          <details id="guide">
+            <summary>Bring in your holdings</summary>
+            <h3>From Robinhood, through your own AI app</h3>
+            <p class="small-note"><strong>Before you connect it:</strong></p>
+            <ul class="small-note">
+              <li>Your holdings go through the company that makes the AI app. Robinhood says a connected app can read all your Robinhood accounts, including account numbers, balances and order history, whatever this prompt asks for.</li>
+              <li>Connecting also sets up a separate account the AI can trade in, with money you move there. Robinhood says approving each trade is off by default. If you only want to read your holdings, leave that account empty.</li>
+              <li>AI apps make mistakes, so check every number against Robinhood before you press Apply.</li>
+            </ul>
+            <ol class="small-note">
+              <li>Connect Robinhood to your AI app with <a href="https://robinhood.com/us/en/support/articles/onboarding-an-external-agent/" target="_blank" rel="noopener noreferrer">Robinhood's own steps</a>.</li>
+              <li>Copy this prompt and send it to the AI app.<pre id="guide-prompt" tabindex="0" aria-label="The prompt"></pre><button class="btn ghost small" id="guide-copy" type="button">Copy prompt</button></li>
+              <li><label for="guide-text">Paste its answer here.</label><textarea id="guide-text" rows="4" spellcheck="false" placeholder="ticker,shares,cost,acquired,account"></textarea><button class="btn small" id="guide-read" type="button">Preview the import</button><p id="guide-msg" class="warn-line" role="status"></p></li>
+              <li>Compare the preview with Robinhood, then press Apply. Nothing is saved before that.</li>
+              <li>If you don't need the connection any more, disconnect it.</li>
+            </ol>
+            <h3>From any other broker</h3>
+            <p class="small-note">Download the positions file from your broker's website, usually a button called Export or Download on the positions page. Then press <strong>Import CSV</strong> above. No AI company is involved.</p>
+          </details>
           <div id="import-box" aria-live="polite"></div>
           <p class="small-note" style="margin-bottom:8px">A backup holds everything you typed here, including kill rules, targets, fund splits, limits and the journal, but not market data. It lists your real positions and is not encrypted: keep it private, and never commit it to the repo.</p>
           <p class="small-note">Tickers need prices. Press <strong>Get real prices</strong> at the top, or if you use Python, list them in <code>watchlist.local.csv</code> on your machine and load the file it makes. That file stays out of the repo, so your real tickers aren't published. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). Import also reads a broker's positions file. It updates what the file has and keeps the rest, and shows you every change before saving.</p>
