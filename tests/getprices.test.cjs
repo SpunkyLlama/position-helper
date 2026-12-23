@@ -94,6 +94,12 @@ const badge = (page) => page.innerText("#data-badge");
 const msg = (page) => page.innerText("#pp-msg");
 const panel = async (page) => { if (!(await page.locator("#pp-go").count())) await page.click("#get-prices"); };
 const ended = (page) => page.waitForFunction(() => !document.getElementById("pp-stop") && document.getElementById("pp-msg").textContent.trim());
+/* "Loaded" shows a moment before the browser has finished writing the prices, and a reload in that gap loses them. A
+   write queued here can only finish after the app's own. */
+async function reload(page) {
+  await page.evaluate(() => new Promise((ok, no) => { const r = indexedDB.open("position-helper", 1); r.onerror = no; r.onsuccess = () => { const t = r.result.transaction("kv", "readwrite"); t.objectStore("kv").get("bundle"); t.oncomplete = () => { r.result.close(); ok(); }; }; }));
+  await page.reload(); await fast(page);
+}
 async function go(page, key) {
   await panel(page); if (key !== undefined) await page.fill("#pp-key", key);
   await page.click("#pp-go"); await ended(page);
@@ -142,7 +148,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     const all = await page.evaluate(() => JSON.stringify(localStorage) + document.body.innerHTML + JSON.stringify(PositionHelper.makeBackup()));
     eq("the key is in one place only", all.split(SECRET).length - 1, 1);
     eq("which is its own entry", (await page.evaluate((k) => localStorage.getItem(k), PKEY)), SECRET);
-    await page.reload(); await fast(page);
+    await reload(page);
     like("after a reload the prices are still there", await badge(page), /Prices as of 2026-12-22/);
     await page.click("#get-prices"); eq("and the key is remembered without showing it", [await page.locator("#pp-key").count(), await page.locator("#pp-forget").count()], [0, 1]);
     await page.click("#pp-forget");
@@ -163,7 +169,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     like("a ticked fund is left out of the company rules", await lens(), /FNDX/);
     await page.uncheck('.pp-fund[data-t="FNDX"]'); const off = await lens(); await page.check('.pp-fund[data-t="FNDX"]');
     check("and unticking it changes that", off !== await lens(), "the lenses read the same");
-    await page.reload(); await fast(page); eq("they survive a reload", await sectors(), ["Energy", "Health Care", "Technology"]);
+    await reload(page); eq("they survive a reload", await sectors(), ["Energy", "Health Care", "Technology"]);
     const bk = await page.evaluate(() => JSON.stringify(PositionHelper.makeBackup()));
     await page.click("#get-prices"); await page.selectOption('.pp-sec[data-t="ZZZQ"]', ""); eq("clearing one puts it back to Unknown", await sectors(), ["Health Care", "Technology", "Unknown"]);
     await setFile(page, "#restore-file", "b.json", bk); await page.click("#rs-apply");
@@ -184,7 +190,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     await page.click("#pp-stop"); release(); page.api.hold = null; await ended(page);
     eq("Stop changes nothing", await badge(page), before); like("and says what is kept", await msg(page), /stopped/i);
     const n = page.api.calls.filter((c) => c.t === "AAPL").length;
-    await page.reload(); await fast(page); await go(page);
+    await reload(page); await go(page);
     eq("the next try skips what it has, even after a reload", [n, page.api.calls.filter((c) => c.t === "AAPL").length], [1, 1]);
     like("and finishes", await badge(page), /2026-12-22/);
     await done("stop", page);
@@ -212,7 +218,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
   await section("older prices are kept for a ticker that fails", async () => {
     const page = await open(st(TWO));
     await go(page, SECRET); const had = await value(page, 1);
-    await page.clock.setSystemTime(new Date("2026-12-31T15:00:00Z")); await page.reload(); await fast(page);
+    await page.clock.setSystemTime(new Date("2026-12-31T15:00:00Z")); await reload(page);
     page.api.mode = { ZZZQ: 500 }; await go(page);
     like("the rest move on", await badge(page), /Prices as of 2026-12-30/); like("the old ones are marked with their date", await badge(page), /ZZZQ.*2026-12-22/);
     eq("and still price the holding", await page.evaluate(() => /no price data/i.test(document.getElementById("balance").innerText)), false);
@@ -223,7 +229,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
   await section("quick refresh", async () => {
     const SIX = ["AAPL", "MSFT", "XOM", "JNJ", "ZZZQ"].map((t) => H(t, 10, 50));
     const kept = (page) => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open("position-helper", 1); r.onsuccess = () => { const g = r.result.transaction("kv").objectStore("kv").get("bundle"); g.onsuccess = () => { const b = g.result; r.result.close(); delete b.generated; ok(b); }; }; }));
-    const at = async (page, day) => { await page.clock.setSystemTime(new Date(day + "T15:00:00Z")); await page.reload(); await fast(page); page.api.calls.length = 0; };
+    const at = async (page, day) => { await page.clock.setSystemTime(new Date(day + "T15:00:00Z")); await reload(page); page.api.calls.length = 0; };
     const kinds = (page) => page.api.calls.map((c) => c.t);
     const full = async (day, holdings) => { const p = await open(st(holdings)); await at(p, day); await go(p, SECRET); const b = await kept(p); await p.context().close(); return b; };
     const page = await open(st(SIX)); await go(page, SECRET);
@@ -280,7 +286,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
 
   await section("a stale badge", async () => {
     const page = await open(st(TWO)); await go(page, SECRET);
-    await page.clock.setSystemTime(new Date("2027-01-10T15:00:00Z")); await page.reload(); await fast(page);
+    await page.clock.setSystemTime(new Date("2027-01-10T15:00:00Z")); await reload(page);
     like("it says to get prices again, not to run Python", await badge(page), /stale.*get (real )?prices/i); check("no Python", !/fetch_data/.test(await badge(page)), await badge(page));
     await setFile(page, "#data-file", "market-data.json", pyFile()); await page.waitForFunction(() => /2026-12-21/.test(document.getElementById("data-badge").textContent));
     like("a stale file from Python still says to run Python", await badge(page), /stale: run fetch_data\.py again/);
