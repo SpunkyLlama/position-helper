@@ -1057,7 +1057,7 @@
   function filled() { return state.holdings.filter(function (h) { return h.t || +h.sh || +h.cost || +h.ovr; }); }
   function renderBalance() {
     var d = derive(), L = state.limits, el = $("balance"), b = renderBuy(d), e = b ? b.e : d;   // e: with the purchase, for the bars only
-    renderSummary(d); el.hidden = !filled().length; $("n-holdings").textContent = filled().length || "";
+    renderSummary(d); renderMoves(e, b); el.hidden = !filled().length; $("n-holdings").textContent = filled().length || "";
     if (!d.rows.length) { el.innerHTML = "<h2>Balance check</h2><p class=\"empty\">Add holdings to see how they sit against " + mine() + "limits.</p>"; return; }
     var anyBand = d.rows.some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; }) || Object.keys(d.sectorTgt).length > 0;
     var h = "<h2>Balance check</h2><p class=\"small-note bar-key\">The line across each bar is " + mine() + "limit." + (anyBand ? " Dashed box = your target range." : "") +
@@ -1103,6 +1103,65 @@
     if (fl.length) h += "<h3 style=\"margin-top:14px\">From filings and your thesis rules</h3><ul class=\"flags\">" + fl.map(function (f) { return '<li class="' + f.lvl + '">' + esc(f.msg) + "</li>"; }).join("") + "</ul>";
     h += "</div></div>";
     el.innerHTML = h;
+  }
+
+  /* ============ how to use ============ */
+  function bindHowTo() {
+    var btn = $("how-open"), box = $("howto"), set = function (on) { box.hidden = !on; btn.setAttribute("aria-expanded", on ? "true" : "false"); };
+    btn.addEventListener("click", function () { set(box.hidden); if (!box.hidden) { box.scrollIntoView({ block: "nearest" }); $("how-h").focus({ preventScroll: true }); } });
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.id === "how-close") { set(false); btn.focus(); return; }
+      var to = b.getAttribute("data-go"); if (!to) return;
+      if (to === "prices") { if (!pr.open) $("get-prices").click(); $("prices-panel").scrollIntoView({ block: "start" }); return; }
+      if (TABS.indexOf(to) >= 0) { showTab(to); $("p-" + to).scrollIntoView({ block: "start" }); $("t-" + to).focus({ preventScroll: true }); return; }
+      showTab("portfolio"); openSec(to); $(to).scrollIntoView({ block: "start" }); $(to).querySelector("summary").focus({ preventScroll: true });
+    });
+  }
+
+  /* ============ do they move together? ============ */
+  var mv = { all: false, html: null, rest: "", max: 1 }, MV_MAX = 12;
+  function rTxt(r) { return (Math.abs(r) < 0.005 ? 0 : r).toFixed(2).replace("-", "\u2212"); }
+  /* In words. These describe the figure; they are not limits. */
+  function rWords(r) { return r >= 0.8 ? "they move nearly in step" : r >= 0.5 ? "they often move the same way" : r >= 0.2 ? "they are loosely linked" : r > -0.2 ? "they barely move together" : "they tend to move in opposite directions"; }
+  /* e: the portfolio the bars show, so a purchase being tried has its row. The figures are the ones the flags use. */
+  function renderMoves(e, b) {
+    var el = $("moves"), lim = state.limits.maxCorr, name = function (s) { return s.name || s.t; }, held = e.stocks.filter(function (s) { return s.t && s.value > 0; });
+    var on = held.filter(function (s) { return CIDX[s.t] != null; }), off = held.filter(function (s) { return CIDX[s.t] == null; });
+    el.hidden = on.length < 2; if (el.hidden) { el.innerHTML = ""; mv.html = null; return; }
+    var isBuy = function (s) { return !!b && sameStock(s.t, b.t); };
+    on.sort(function (x, y) { return y.w - x.w; });
+    var ps = [], me = on.filter(isBuy);
+    on.forEach(function (x, i) { on.slice(0, i).forEach(function (y) { var r = rho(x.t, y.t); if (r != null) ps.push({ r: r, a: name(y), b: name(x), buy: isBuy(x) || isBuy(y) }); }); });
+    ps.sort(function (x, y) { return y.r - x.r; });
+    // The stock being bought is the last row, so its figures against everything else read straight across.
+    var hi = ps[0], lo = ps[ps.length - 1], L = mine() + lim + " limit", rest = on.filter(function (s) { return !isBuy(s); }), rows = (mv.all ? rest : rest.slice(0, MV_MAX)).concat(me), tight = rows.length > MV_MAX + 1;
+    var top = ps.filter(function (p) { return !me.length || p.buy; }).slice(0, 5);
+    mv.max = lim; mv.rest = !hi ? "No pair has enough shared price history to compare." : "Closest: " + hi.a + " and " + hi.b + " at " + rTxt(hi.r) + ", " + (hi.r > lim ? "over " : "within ") + L + "." + (lo.a !== hi.a || lo.b !== hi.b ? " Least alike: " + lo.a + " and " + lo.b + " at " + rTxt(lo.r) + "." : "");
+    var h = '<h2 data-tip="corr">Do they move together?</h2><p id="mv-say" role="status">' + esc(mv.rest) + "</p>" +
+      '<div class="mv-cols"><div class="mv-left"><div class="table-scroll" id="mv-scroll" tabindex="0" role="region" aria-label="Correlation between your holdings"><table id="mv-grid"' + (tight ? ' class="tight"' : "") + "><tbody><tr><td></td>" + rows.slice(0, -1).map(function (s) { return '<th scope="col"><span>' + esc(name(s)) + "</span></th>"; }).join("") + "</tr>" +
+      rows.map(function (s, k) {
+        return !k ? "" : '<tr><th scope="row">' + esc(name(s)) + (isBuy(s) ? ' <span class="mv-buy">buying</span>' : "") + "</th>" + rows.slice(0, k).map(function (o) {
+          var r = rho(s.t, o.t); if (r == null) return '<td class="none" title="Not enough shared price history">n/a</td>';
+          return '<td data-a="' + esc(s.t) + '" data-b="' + esc(o.t) + '"' + (r > lim ? ' class="over"' : "") + ' style="--r:' + Math.round(clamp(r, 0, 1) * 100) + '"><span>' + rTxt(r) + "</span></td>";
+        }).join("") + "</tr>";
+      }).join("") + "</tbody></table></div>" +
+      '<p class="small-note mv-key"><span>0 unrelated</span><span class="mv-ramp" aria-hidden="true"></span><span>1 in lockstep</span><span class="mv-over"><span aria-hidden="true"></span>over ' + L + "</span></p>" +
+      (rest.length > MV_MAX ? '<button class="btn ghost small" id="mv-all" type="button">' + (mv.all ? "Show the " + MV_MAX + " largest" : "Show all " + rest.length) + "</button>" : "") +
+      '</div><div class="mv-top"><h3>' + (me.length ? esc(name(me[0])) + " and what you own" : "Closest pairs") + "</h3><ol>" + top.map(function (p) { return "<li><span>" + esc(!me.length ? p.a + " and " + p.b : p.a === name(me[0]) ? p.b : p.a) + "</span><b" + (p.r > lim ? ' class="neg"' : "") + ">" + rTxt(p.r) + (p.r > lim ? " over" : "") + "</b></li>"; }).join("") + "</ol></div></div>" +
+      (off.length ? '<p class="small-note">Not in the grid: ' + esc(off.map(name).join(", ")) + ", because there is no price history.</p>" : "");
+    if (h !== mv.html) { mv.html = h; el.innerHTML = h; }   // drawn again only when something changed
+  }
+  function bindMoves() {
+    var el = $("moves"), tell = function (c) {
+      var p = $("mv-say"), r = c && rho(c.getAttribute("data-a"), c.getAttribute("data-b")); if (!p) return;
+      var t = r == null ? mv.rest : c.getAttribute("data-a") + " and " + c.getAttribute("data-b") + ", " + rTxt(r) + ": " + rWords(r) + "." + (r > mv.max ? " Over " + mine() + mv.max + " limit, so holding both is closer to one bet." : "");
+      if (p.textContent !== t) p.textContent = t;
+    };
+    var cell = function (e) { return e.target.closest && e.target.closest("td[data-a]"); };
+    el.addEventListener("pointerover", function (e) { tell(cell(e)); });
+    el.addEventListener("pointerleave", function (e) { if (e.pointerType === "mouse") tell(null); });
+    el.addEventListener("click", function (e) { if (e.target.id === "mv-all") { mv.all = !mv.all; renderBalance(); $("mv-all").focus(); } else tell(cell(e)); });
   }
 
   /* ============ the summary at the top ============ */
@@ -1184,7 +1243,7 @@
     $("buy").hidden = !(d.invested > 0); $("buy-fund").value = fund;
     var ok = /^[A-Z0-9][A-Z0-9.\-]{0,9}$/.test(t), price = ok ? buyPrice(t) : 0, n = price > 0 ? Math.floor(amt / price + 1e-9) : 0;
     if (!(d.invested > 0)) return null;
-    if (!t) text.push("Pick a stock or fund and an amount. Nothing is bought or saved.");
+    if (!t) text.push("Pick a stock and an amount. Nothing is saved.");
     else if (!ok) text.push("Type a ticker symbol, such as AAPL.");
     else if (!(price > 0)) { title = "No price for " + t + " yet."; text.push("The app can't check a purchase without one."); btn.push(["buy-price", "Get a price for " + t]); }
     else if (!amt) text.push(t + " is " + usd2(price) + " a share. Type an amount in dollars.");
@@ -1910,21 +1969,63 @@
   }
   function renderChart(c) {
     var el = $("chart"), t = c.s.ticker;
-    if (!DATA || !DATA.tickers[t]) { el.innerHTML = '<p class="empty">No price history for ' + esc(t || "this holding") + ".</p>"; return; }
-    var draw = function (rows) {
-      var pts = rows.slice(-252), W = 600, H = 210, p = { l: 52, r: 14, t: 12, b: 24 };
-      var ys = pts.map(function (r) { return r[1]; }), cost = c.s.cost;
-      var lo = Math.min.apply(null, ys.concat(cost > 0 ? [cost] : [])), hi = Math.max.apply(null, ys.concat(cost > 0 ? [cost] : [])), pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
-      var X = function (i) { return p.l + (W - p.l - p.r) * i / Math.max(1, pts.length - 1); }, Y = function (v) { return p.t + (H - p.t - p.b) * (1 - (v - lo) / (hi - lo)); };
-      var line = pts.map(function (r, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(r[1]).toFixed(1); }).join("");
-      var ticks = [lo + pad, (lo + hi) / 2, hi - pad].map(function (v) { return '<line class="grid" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/><text x="' + (p.l - 6) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + v.toFixed(0) + "</text>"; }).join("");
-      var last = pts[pts.length - 1];
-      el.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Daily close for ' + esc(t) + ', last year">' + ticks +
-        (cost > 0 ? '<line class="cost" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(cost) + '" y2="' + Y(cost) + '"/><text x="' + (W - p.r) + '" y="' + (Y(cost) - 5) + '" text-anchor="end">your cost ' + cost.toFixed(2) + "</text>" : "") +
-        '<path class="line" d="' + line + '"/><circle cx="' + X(pts.length - 1) + '" cy="' + Y(last[1]) + '" r="3.5" fill="var(--accent)"/>' +
-        '<text x="' + p.l + '" y="' + (H - 6) + '">' + pts[0][0] + '</text><text x="' + (W - p.r) + '" y="' + (H - 6) + '" text-anchor="end">' + last[0] + "</text></svg>";
-    };
-    if (HIST[t] && HIST[t].length > 1) draw(HIST[t]); else el.innerHTML = '<p class="empty">No price history for ' + esc(t) + ".</p>";
+    if (!DATA || !DATA.tickers[t]) { el.innerHTML = '<p class="empty">No price history for ' + esc(t || "this holding") + ".</p>"; pc = null; return; }
+    if (!(HIST[t] && HIST[t].length > 1)) { el.innerHTML = '<p class="empty">No price history for ' + esc(t) + ".</p>"; pc = null; return; }
+    pc = { t: t, cost: c.s.cost, pts: HIST[t].slice(-252), at: null }; drawChart();
+  }
+  /* The price chart on screen, or null: { t, cost, pts: [[date, close, ...]], at: the day being read, or null, X, Y, l, r, w }. */
+  var pc = null, MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function dayTxt(iso) { var p = iso.split("-"); return MON[+p[1] - 1] + " " + +p[2] + ", " + p[0]; }
+  /* Round numbers inside [lo, hi], about n of them. */
+  function niceTicks(lo, hi, n) {
+    var raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), step = [1, 2, 5, 10].map(function (k) { return k * mag; }).filter(function (v) { return v >= raw; })[0], out = [];
+    for (var v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);
+    return { at: out, d: step < 1 ? 2 : 0 };
+  }
+  /* Drawn at its real width in pixels, so its text is the size it says on a phone and on a desktop. */
+  function drawChart() {
+    var el = $("chart"), W = Math.round(el.clientWidth); if (!pc || !W) return;
+    var pts = pc.pts, cost = pc.cost, H = W < 480 ? 220 : 240, n = pts.length, ys = pts.map(function (r) { return r[1]; }).concat(cost > 0 ? [cost] : []);
+    var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.08 || hi * 0.02 || 1; lo = Math.max(0, lo - pad); hi += pad;
+    var tk = niceTicks(lo, hi, 4), lab = tk.at.map(function (v) { return "$" + v.toLocaleString("en-US", { minimumFractionDigits: tk.d, maximumFractionDigits: tk.d }); });
+    var l = 12 + 7.3 * Math.max.apply(null, lab.map(function (x) { return x.length; })), r = W - 8, t = 10, b = H - 26;
+    var X = pc.X = function (i) { return l + (r - l) * i / (n - 1); }, Y = pc.Y = function (v) { return t + (b - t) * (1 - (v - lo) / (hi - lo)); }; pc.l = l; pc.r = r;
+    var grid = tk.at.map(function (v, i) { var y = Y(v).toFixed(1); return '<line class="grid" x1="' + l + '" x2="' + r + '" y1="' + y + '" y2="' + y + '"/><text x="' + (l - 7) + '" y="' + (+y + 4) + '" text-anchor="end">' + lab[i] + "</text>"; }).join("");
+    // The first trading day of each month, thinned until the names have room.
+    var ms = []; pts.forEach(function (p, i) { if (i && p[0].slice(0, 7) !== pts[i - 1][0].slice(0, 7)) ms.push(i); });
+    var gap = Math.max(1, Math.ceil(ms.length * 66 / (r - l))), xs = ms.filter(function (_, k) { return k % gap === 0; }).filter(function (i) { return X(i) + 60 <= r + 8; });
+    if (!xs.length) xs = [0];
+    var months = xs.map(function (i, k) { var p = pts[i][0].split("-"), x = X(i).toFixed(1); return '<line class="grid" x1="' + x + '" x2="' + x + '" y1="' + b + '" y2="' + (b + 5) + '"/><text x="' + x + '" y="' + (H - 6) + '">' + MON[+p[1] - 1] + (k === 0 || pts[xs[k - 1]][0].slice(0, 4) !== p[0] ? " " + p[0] : "") + "</text>"; }).join("");
+    var line = pts.map(function (p, i) { return (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p[1]).toFixed(1); }).join("");
+    var cy = cost > 0 ? Y(cost) : 0;
+    el.innerHTML = '<p class="pc-read"></p><div class="pc-plot" tabindex="0" role="slider" aria-label="Daily close for ' + esc(pc.t) + '. Arrow keys move a day at a time." aria-valuemin="0" aria-valuemax="' + (n - 1) + '">' +
+      '<svg viewBox="0 0 ' + W + " " + H + '" aria-hidden="true">' + grid + months +
+      (cost > 0 ? '<line class="cost" x1="' + l + '" x2="' + r + '" y1="' + cy + '" y2="' + cy + '"/><text class="pc-cost" x="' + r + '" y="' + (cy > t + 24 ? cy - 6 : cy + 16) + '" text-anchor="end">you paid $' + cost.toFixed(2) + "</text>" : "") +
+      '<path class="line" d="' + line + '"/><line class="pc-at" y1="' + t + '" y2="' + b + '"/><circle class="pc-dot" r="4.5"/></svg></div>';
+    readChart(pc.at);
+  }
+  /* Shows day i, or the latest close when i is null. */
+  function readChart(i) {
+    var el = $("chart"), n = pc.pts.length, k = i == null ? n - 1 : clamp(i, 0, n - 1), p = pc.pts[k], last = pc.pts[n - 1][1], x = pc.X(k); pc.at = i == null ? null : k;
+    var chg = k === n - 1 ? "latest close, " + sgn(last / pc.pts[0][1] - 1) + " since " + dayTxt(pc.pts[0][0]) : sgn(last / p[1] - 1) + " since then";
+    el.querySelector(".pc-read").innerHTML = "<strong>" + usd2(p[1]) + "</strong> <span>" + dayTxt(p[0]) + "</span> <span>" + chg + "</span>";
+    var plot = el.querySelector(".pc-plot"), at = el.querySelector(".pc-at"), dot = el.querySelector(".pc-dot");
+    plot.setAttribute("aria-valuenow", k); plot.setAttribute("aria-valuetext", dayTxt(p[0]) + ": " + usd2(p[1]) + ", " + chg);
+    at.setAttribute("x1", x); at.setAttribute("x2", x); at.style.display = pc.at == null ? "none" : ""; dot.setAttribute("cx", x); dot.setAttribute("cy", pc.Y(p[1]));
+  }
+  function bindChart() {
+    var el = $("chart"), plot = function (e) { return pc && e.target.closest && e.target.closest(".pc-plot"); };
+    var move = function (e) { var b = plot(e); if (!b) return; var x = e.clientX - b.getBoundingClientRect().left; readChart(Math.round((x - pc.l) / (pc.r - pc.l) * (pc.pts.length - 1))); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerdown", move);
+    el.addEventListener("pointerleave", function (e) { if (pc && e.pointerType === "mouse") readChart(null); });
+    el.addEventListener("focusout", function () { if (pc && el.querySelector(".pc-plot")) readChart(null); });
+    el.addEventListener("keydown", function (e) {
+      if (!plot(e)) return;
+      var n = pc.pts.length - 1, at = pc.at == null ? n : pc.at, to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, PageDown: at - 21, PageUp: at + 21, Home: 0, End: n }[e.key];
+      if (to != null) { e.preventDefault(); readChart(to); } else if (e.key === "Escape") readChart(null);
+    });
+    if (window.ResizeObserver) { var w = 0; new ResizeObserver(function () { var now = Math.round(el.clientWidth); if (now && now !== w) { w = now; if (pc) drawChart(); } }).observe(el); }
+    var fw = fanW(); window.addEventListener("resize", function () { if (fanW() === fw) return; fw = fanW(); if ($("wi-fan")) updateWhatIf(); if ($("pw-fan")) pwUpdate(); });
   }
   /* ============ what-if: price scenario and add shares ============ */
   /* Scenario math: log price ~ Normal(ln P, sigma^2 * T). The median stays at today's price (no drift, no dividends).
@@ -1939,18 +2040,21 @@
   var HORIZONS = [["1 week", 1 / 52], ["1 month", 1 / 12], ["3 months", 0.25], ["6 months", 0.5], ["1 year", 1]];
   function wiMu(dr) { return Math.log(1 + (dr == null ? wi.dr : dr) / 100); }
   function wiAt(P, vol, t, z, vm, dr) { var sd = vol * ((vm == null ? wi.vm : vm) / 100) * Math.sqrt(t), m = wiMu(dr) * t; return { sd: sd, lo: P * Math.exp(m - z * sd), mid: P * Math.exp(m), hi: P * Math.exp(m + z * sd) }; }
+  /* An outlook chart is drawn at up to 640 units wide, and narrower on a phone so its text stays readable. */
+  function fanW() { return clamp(document.documentElement.clientWidth - 84, 240, 640); }
   /* One fan chart and table for any starting value P (a price, or the portfolio's value). o = { P, vol, vm, dr, z, T, sh, name, volText, tid }. */
   function fanBuild(o) {
     var P = o.P, sh = o.sh, vol = o.vol, T = o.T, vm = o.vm, dr = o.dr, z = o.z;
     if (vol == null) return '<p class="small-note">No volatility for ' + esc(o.name) + " in the loaded data, so no outlook range.</p>";
-    var W = 640, H = 260, p = { l: 56, r: 16, t: 12, b: 28 }, N = 26, i, cur = { lo: [], mid: [], hi: [] };
+    var W = fanW(), H = W < 480 ? 220 : 260, p = { l: 56, r: 16, t: 12, b: 28 }, N = 26, i, cur = { lo: [], mid: [], hi: [] };
     for (i = 0; i <= N; i++) { var a = wiAt(P, vol, i / N, z, vm, dr); cur.lo.push(a.lo); cur.mid.push(a.mid); cur.hi.push(a.hi); }
     var lo = Math.min.apply(null, cur.lo.concat([T, P])), hi = Math.max.apply(null, cur.hi.concat([T, P])), pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
+    var money = function (v) { return "$" + v.toLocaleString("en-US", { maximumFractionDigits: 0 }); }; p.l = 14 + 6.7 * money(hi).length;
     var X = function (t) { return p.l + (W - p.l - p.r) * t; }, Y = function (v) { return p.t + (H - p.t - p.b) * (1 - (v - lo) / (hi - lo)); };
     var path = function (arr) { return arr.map(function (v, k) { return (k ? "L" : "M") + X(k / N).toFixed(1) + " " + Y(v).toFixed(1); }).join(""); };
     var area = path(cur.hi) + cur.lo.map(function (v, k) { return "L" + X((N - k) / N).toFixed(1) + " " + Y(cur.lo[N - k]).toFixed(1); }).join("") + "Z";
-    var grid = [lo + pad, (lo + hi) / 2, hi - pad].map(function (v) { return '<line class="grid" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/><text x="' + (p.l - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end">' + v.toFixed(0) + "</text>"; }).join("");
-    var xs = HORIZONS.map(function (h) { return '<line class="grid" x1="' + X(h[1]).toFixed(1) + '" x2="' + X(h[1]).toFixed(1) + '" y1="' + p.t + '" y2="' + (H - p.b) + '"/><text x="' + X(h[1]).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (h[1] === 1 ? "end" : "middle") + '">' + h[0].replace(" months", "mo").replace(" month", "mo").replace(" week", "wk").replace(" year", "y") + "</text>"; }).join("");
+    var grid = [lo + pad, (lo + hi) / 2, hi - pad].map(function (v) { return '<line class="grid" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/><text x="' + (p.l - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end">' + money(v) + "</text>"; }).join("");
+    var xs = HORIZONS.filter(function (h) { return W >= 480 || h[1] > 0.05; }).map(function (h) { return '<line class="grid" x1="' + X(h[1]).toFixed(1) + '" x2="' + X(h[1]).toFixed(1) + '" y1="' + p.t + '" y2="' + (H - p.b) + '"/><text x="' + X(h[1]).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (h[1] === 1 ? "end" : "middle") + '">' + h[0].replace(" months", "mo").replace(" month", "mo").replace(" week", "wk").replace(" year", "y") + "</text>"; }).join("");
     var svg = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Scenario range for ' + esc(o.name) + ' over the next year">' + grid + xs +
       '<path class="fan" d="' + area + '"/><path class="mid" d="' + path(cur.mid) + '"/>' +
       '<line class="cost" x1="' + p.l + '" x2="' + (W - p.r) + '" y1="' + Y(T).toFixed(1) + '" y2="' + Y(T).toFixed(1) + '"/><text x="' + (W - p.r) + '" y="' + (Y(T) - 5).toFixed(1) + '" text-anchor="end">your target ' + T.toFixed(2) + "</text>" +
@@ -3097,7 +3201,7 @@
     bindTips(); bindChanges(); bindGuide();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
     if (!filled().length) openSec("sec-holdings");
-    bindSummary(); bindBuy(); showTab(location.hash.slice(1));
+    bindSummary(); bindBuy(); bindMoves(); bindChart(); bindHowTo(); showTab(location.hash.slice(1));
     started = true; if (exWait) loadExample();
   });
 })();
