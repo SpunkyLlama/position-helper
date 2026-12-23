@@ -70,7 +70,7 @@ td select { min-width: 112px; }
 .stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; margin: 0; font-variant-numeric: tabular-nums; }
 .stats dt { color: var(--muted); font-size: 13px; } .stats dd { margin: 0; font-family: var(--f-mono); font-size: 14px; text-align: right; }
 .pos { color: var(--gain); } .neg { color: var(--loss); } .amb { color: var(--warn); }
-.table-scroll { overflow-x: auto; }
+.table-scroll { overflow-x: auto; position: relative; }   /* relative: a .visually-hidden heading inside would widen the page */
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
