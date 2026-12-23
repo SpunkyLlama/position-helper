@@ -118,6 +118,21 @@ const tcRow = (page, k) => page.$$eval("#tc-table tr[data-k]", (rs, key) => { co
     check("direct over on two rows: one breach on the total, fund part included", rowsOver.length === 1 && rowsOver[0].msg === "NVDA is 23.0% of the portfolio (12.0% taxable + 11.0% IRA), over your 10% per-stock limit. Counting your funds it is 27.0% (23.0% direct + 4.0% via SPY).", JSON.stringify(rowsOver));
     const loan = await ev(page, EXAMPLE, 10, { margin: { loan: "50000", maint: 30 } });
     check("with a loan, on equity: 26%", nv(loan) && near(nv(loan).total, 0.26) && /of your equity/.test((flagsOf(loan, "NVDA")[0] || {}).msg), JSON.stringify(flagsOf(loan, "NVDA")));
+    // Brokers write BRK.B; SEC files and the app's own lists write BRK-B. The user's spelling is the one shown.
+    await load(page, { generated: ETF.generated, funds: { SPY: { asOf: RECENT, holdings: { "BRK-B": 10, NVDA: 8 }, matched: 2, count: 504 } } });
+    for (const t of ["BRK.B", "BRK/B", "BRK-B"]) {
+      const b = await ev(page, [H(t, 8000), H("SPY", 50000), H("JNJ", 42000)], 10), y = b.through.filter((z) => /^BRK/.test(z.t)), g = flagsOf(b, t);
+      check(t + ": your shares and the fund's are one stock, 13%", y.length === 1 && y[0].t === t && near(y[0].direct, 0.08) && near(y[0].total, 0.13), JSON.stringify(y));
+      check(t + ": the combined breach is flagged once", g.length === 1 && g[0].msg === t + " is 13.0% of the portfolio counting your funds (8.0% direct + 5.0% via SPY), over your 10% per-stock limit.", JSON.stringify(g));
+    }
+    const classA = await ev(page, [H("BRK.A", 8000), H("SPY", 50000), H("JNJ", 42000)], 10), brk = classA.through.filter((z) => /^BRK/.test(z.t));
+    check("BRK.A is not BRK-B", brk.length === 1 && brk[0].t === "BRK-B" && brk[0].direct === 0, JSON.stringify(brk));
+    // Filings too: a real company's figures under a made-up class share.
+    const demo = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "data", "demo-filings.json"), "utf8")).companies.NVDA;
+    await load(page, { generated: RECENT, source: "test", companies: { "BRK-B": demo } });
+    const fil = async (t) => (await ev(page, [H(t, 8000), H("JNJ", 92000)], 10)).flags.filter((z) => z.k === "filing").map((z) => z.t);
+    const [dash, dot, other] = [await fil("BRK-B"), await fil("BRK.B"), await fil("BRK.A")];
+    check("filings: BRK.B gets BRK-B's, BRK.A does not", dash.length > 0 && dot.length === dash.length && dot.every((z) => z === "BRK.B") && other.length === 0, JSON.stringify([dash, dot, other]));
     check("evaluate: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
   });
@@ -218,6 +233,25 @@ const tcRow = (page, k) => page.$$eval("#tc-table tr[data-k]", (rs, key) => { co
     check("screen: over the per-stock limit counting funds", /over per-stock limit counting your funds/.test(await note()), await note());
     check("what if and screen: no page errors", page.errs.length === 0, page.errs.join("; "));
     await page.context().close();
+  });
+
+  // The same portfolio under both spellings, in a stock the price data doesn't have, reads the same on every panel.
+  await section("class share spelling on the panels", async () => {
+    const seen = {};
+    for (const t of ["XYZ-B", "XYZ.B"]) {
+      const page = await open(browser, base, [H(t, 8000), H("SPY", 50000), H("JNJ", 42000)], 10), all = [];
+      await load(page, { generated: ETF.generated, funds: { SPY: { asOf: RECENT, holdings: { "XYZ-B": 10 }, matched: 1, count: 504 } } });
+      for (const id of ["#balance", "#pw-out"]) all.push(await text(page, id));
+      await page.click("#t-decide"); await page.selectOption("#pick", "0"); await page.waitForSelector("#pl-table");
+      for (const id of ["#autoflags", "#stats", "#pl-table", "#whatif-panel"]) all.push(await text(page, id));
+      seen[t] = all.map((x) => x.split(t).join("XYZ")); check(t + ": no page errors", page.errs.length === 0, page.errs.join("; "));
+      if (t === "XYZ-B") check("after a full exit the fund's 5% is still counted", /5\.\d%/.test(all[4]), all[4].slice(0, 300));
+      await page.context().close();
+    }
+    ["Balance", "portfolio what if", "flags on Decide", "the numbers", "compare plans", "what if"].forEach((n, i) => {
+      const a = seen["XYZ-B"][i], b = seen["XYZ.B"][i]; let k = 0; while (k < a.length && a[k] === b[k]) k++;
+      check(n + ": the same under both spellings", a.length > 0 && a === b, a.slice(k - 60, k + 80) + "  <>  " + b.slice(k - 60, k + 80));
+    });
   });
 
   await browser.close(); server.close();

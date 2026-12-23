@@ -536,7 +536,9 @@
     var own = function (o) { return !!o && Object.prototype.hasOwnProperty.call(o, t); }, c = DATA && own(DATA.tickers) ? DATA.tickers[t] : null;
     return own(ETF && ETF.funds) || own(splits) || !!c && (!!c.fund || /\bETF\b/i.test(c.name || "") || FUND_SECTORS.indexOf(c.sector) >= 0);
   }
-  function companyFor(t) { return FIL && FIL.companies ? FIL.companies[t] || null : null; }
+  /* Class shares: brokers write BRK.B or BRK/B, while SEC data and the files made here write BRK-B. */
+  function dashed(t) { return String(t).replace(/[.\/]/g, "-"); }
+  function companyFor(t) { return FIL && FIL.companies ? FIL.companies[t] || FIL.companies[dashed(t)] || null : null; }
   /* A rule is tripped when its test has held for the last n quarters in a row. */
   function evalRules(rules, company) {
     return (rules || []).map(function (r) {
@@ -597,14 +599,14 @@
      same ticker are added together. Every check of the combined weight goes through here, so the tabs agree. */
   function lookThrough(items, base) {
     if (!ETF || !(base > 0)) return [];
-    var dir = Object.create(null), by = Object.create(null);
+    var dir = Object.create(null), by = Object.create(null), spelt = Object.create(null);
+    items.forEach(function (x) { if (x.t && x.value > 0) { dir[x.t] = (dir[x.t] || 0) + x.value / base; spelt[dashed(x.t)] = x.t; } });
     items.forEach(function (x) {
       if (!x.t || !(x.value > 0)) return;
-      dir[x.t] = (dir[x.t] || 0) + x.value / base;
       var f = Object.prototype.hasOwnProperty.call(ETF.funds, x.t) ? ETF.funds[x.t] : null, H = f && f.holdings;
       if (H && typeof H === "object") Object.keys(H).forEach(function (k) {
-        var w = x.value / base * +H[k] / 100;
-        if (w > 0 && isFinite(w)) { by[k] = by[k] || Object.create(null); by[k][x.t] = (by[k][x.t] || 0) + w; }
+        var w = x.value / base * +H[k] / 100, t = dir[k] ? k : spelt[dashed(k)] || k;   // under the spelling the user holds
+        if (w > 0 && isFinite(w)) { by[t] = by[t] || Object.create(null); by[t][x.t] = (by[t][x.t] || 0) + w; }
       });
     });
     return Object.keys(by).map(function (t) {
@@ -612,7 +614,8 @@
       return { t: t, direct: dir[t] || 0, via: via, total: via.reduce(function (a, v) { return a + v.w; }, dir[t] || 0) };
     }).sort(function (a, b) { return b.total - a.total || (a.t < b.t ? -1 : 1); });
   }
-  function throughOf(th, t) { return th.filter(function (x) { return x.t === t; })[0] || null; }
+  /* After a full exit the list has the fund's spelling, so look for that too. */
+  function throughOf(th, t) { var by = function (f) { return th.filter(function (x) { return f(x.t) === f(t); })[0]; }; return by(String) || by(dashed) || null; }
   function throughParts(x) { return "(" + (x.direct > 0 ? [pct(x.direct) + " direct"] : []).concat(x.via.map(function (v) { return pct(v.w) + " via " + v.f; })).join(" + ") + ")"; }
   function overStock(w, max) { return w > max / 100 + 1e-9; }
   /* Added to a direct breach's message, so one stock is one breach. x may be null. */
