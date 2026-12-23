@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #67 are on `main`. With redesign PR 3 below, all 37 browser suites (1,940 checks) and 3 Python
+As of 2026-12-23: #59 to #68 are on `main`. With redesign PR 4 below, all 38 browser suites (2,022 checks) and 3 Python
 tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the owner's own pass in step 9e.
 
 ## How the work runs
@@ -49,7 +49,7 @@ tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the o
 | 9d | Test whether a small Supabase server could make a Connect button work. No app change | G4 | medium | 9c | Done, dropped by the owner (2026-12-23): it works, but isn't worth it. See 9d below |
 | 9e | Real-data shakedown: a rehearsal at 40 tickers with real prices, then the owner's own portfolio on the live site. Fixes only, no new features | G4 | medium | 9b, 9c | In progress, see 9e below |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
-| 11 | Redesign: the answer first, then the detail, in five PRs | G1, G3, G4 | medium | 9e | PRs 1 to 3 built, see 11 below |
+| 11 | Redesign: the answer first, then the detail, in five PRs | G1, G3, G4 | medium | 9e | PRs 1 to 4 built, see 11 below |
 
 ## Tasks
 
@@ -156,12 +156,15 @@ change no formula, no limit and nothing that is saved.
       and no when the purchase breaks another limit or makes one worse. Whole shares only, as in Decide. Test changes stays
       as the full comparison, and Compare plans stays in Decide. Also: on an iPhone 13 screen the figures, the box and the
       first bar now fit before scrolling. Tests: `tests/buybox.test.cjs`.
-- [x] PR 3, charts: "Do they move together?" is a grid of correlations from the same figures as the flags (`renderMoves()` in
+- [x] PR 3 (#68), charts: "Do they move together?" is a grid of correlations from the same figures as the flags (`renderMoves()` in
       `docs/app.js`), opening with the 12 largest holdings, with the five closest pairs beside it. A stock in the purchase box
       gets its own row. The price chart shows the close for any day by mouse, finger or arrow keys, at a readable text size;
       the outlook charts are readable on a phone too. Also, asked for by the owner: "How to use" in the header, short
       directions that open on any tab. Tests: `tests/charts.test.cjs`.
-- [ ] PR 4, holdings that fit: cards on a phone, no hidden columns on a desktop.
+- [x] PR 4, holdings that fit: from 1160px wide the Holdings table shows every column with no sideways scrolling, and below that
+      each holding is a labelled card (two or three across on a tablet). It is one table drawn two ways in `docs/style.css`, so
+      editing and saving are unchanged. Also: the "Do they move together?" grid stays still when its sentence changes
+      (`holdSay()`). Tests: `tests/holdings.test.cjs`, and one job in `tests/charts.test.cjs`.
 - [ ] PR 5, broad funds: SPY alone breaks a 10% per-stock limit. Proposed: a broad fund skips that limit, and the stocks
       inside it still count. This changes a limit rule, so the owner decides first.
 

@@ -144,6 +144,22 @@ const small = (page, sel) => page.$$eval(sel, (l) => l.map((t) => { const s = t.
     page = await open(st(CALM), { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true }); const r = await page.locator("#balance .bar-row").first().boundingBox(); check("phone: the first bar is still on the first screen", r.y + r.height <= 664, JSON.stringify(r)); await page.click("#how-open"); check("phone: no sideways scroll", await flat(page), ""); await done("phone how-to", page);
   });
 
+  /* A longer sentence used to push the grid down, out from under a mouse, which wiped the sentence again. */
+  job("the grid stays put", async () => {
+    const S = st({ holdings: [h("AAPL", 8), h("MSFT", 6), h("JPM", 5), h("BRK-B", 4), h("GOOGL", 3)], cash: 7400, limits: Object.assign({}, WIDE, { maxCorr: 0.3 }) });
+    await Promise.all([[1280], [700], [390], [320], [390, true]].map(async ([w, touch]) => {
+      const page = await open(S, { viewport: { width: w, height: 900 }, isMobile: !!touch, hasTouch: !!touch }), n = w + (touch ? "px, tapping" : "px, a mouse"), bad = [];
+      const cells = page.locator("#mv-grid td[data-a]"), N = await cells.count(); check(n + ": some pairs are over", await page.locator("#mv-grid td.over").count() > 1, "");
+      await page.locator("#moves").scrollIntoViewIfNeeded(); await page.evaluate(() => document.getElementById("mv-say").scrollIntoView());
+      const top = () => page.evaluate(() => document.getElementById("mv-grid").getBoundingClientRect().top + scrollY), y = await top();
+      for (let i = 0; i < N; i++) { const c = cells.nth(i), want = await c.evaluate((e) => e.dataset.a + " and " + e.dataset.b); await (touch ? c.tap() : c.hover()); await page.waitForTimeout(40); const t = await say(page); if (!t.startsWith(want) || Math.abs(await top() - y) > 1) bad.push(want + ": " + t.slice(0, 30) + ", moved " + Math.round(await top() - y)); }
+      eq(n + ": every pair explains itself and nothing moves", bad, []);
+      await page.click("#t-decide"); await page.setViewportSize({ width: 390, height: 900 }); await page.click("#t-portfolio"); await page.waitForTimeout(60);
+      const y2 = await top(); await page.locator("#mv-grid td.over").first().hover(); await page.waitForTimeout(40); check(n + ": also after a new width on another tab", Math.abs(await top() - y2) <= 1, "moved " + (await top() - y2));
+      await done(n, page);
+    }));
+  });
+
   await Promise.all(jobs);
   await browser.close(); s.close();
   results.forEach((r) => console.log((r.ok ? "ok    " : "FAIL  ") + r.name + (r.ok ? "" : "\n      " + r.detail)));
