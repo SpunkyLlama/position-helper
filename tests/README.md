@@ -165,7 +165,7 @@ Standard library, no network. It reads two real SEC files, trimmed: `nport-sampl
 node tests/lookthrough.test.cjs
 ```
 
-Loads a small made-up `etf-holdings.json` with round numbers (NVDA 8% direct + 4% via SPY + 1% via QTUM = 13%) and checks that every tab counts funds in the per-stock limit the same way: the Balance panel, Test changes, Decide (room, trim, both what-ifs), the Portfolio what-if and the Screen notes. It also checks that sectors, volatility and effective N do not move, and that nothing changes when no file is loaded.
+Loads a small made-up `etf-holdings.json` with round numbers (NVDA 8% direct + 4% via SPY + 1% via QTUM = 13%) and checks that every tab counts funds in the per-stock limit the same way: the Balance panel, Test changes, Decide (room, trim, both what-ifs), the Portfolio what-if and the Screen notes. It also checks that sectors, volatility and effective N do not move, and that nothing changes when no file is loaded. A class share counts as one stock whether you hold it as BRK.B, BRK/B or BRK-B: the same portfolio is read under two spellings and every panel must match, including after a full exit.
 
 ## Importing holdings
 
