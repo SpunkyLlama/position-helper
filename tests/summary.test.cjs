@@ -7,7 +7,7 @@
      A broken limit is one line under "Limit flags" about a stock, a sector, a correlated pair or group, the swing or a margin
        call. A review point, a target, a filing and a missing price are not limits. "Furthest over" is the largest multiple of its limit; a margin call comes first.
      The summary never claims more than was checked: with no prices, or a holding left out, it says so.
-     The bars come next, and both lists share one scale. Then the setup card, then the sections.
+     The purchase box (see buybox.test.cjs) and the bars come next; both lists of bars share one scale. Then the setup card, then the sections.
      Sections start closed when there are holdings. With none, Holdings is open. A section opens by itself when something
        inside needs you. Which ones are open is not saved, and nothing saved changes.
      An empty portfolio gets two buttons: add a holding, or look around with the example. */
@@ -117,7 +117,7 @@ const flat = (page) => page.evaluate(() => document.documentElement.scrollWidth 
   });
 
   job("the order of things", async () => {
-    for (const [name, o, max] of [["desktop", {}, 560], ["phone", { viewport: { width: 390, height: 844 } }, 844]]) {
+    for (const [name, o, max] of [["desktop", {}, 640], ["phone", { viewport: { width: 390, height: 664 } }, 664]]) {
       const page = await open(st(TWO), o), y = {};
       for (const k of ["#summary h2", "#balance .bars", "#sec-holdings", "#sec-changes", "#sec-limits"]) y[k] = await top(page, k);
       const v = Object.values(y); check(name + ": summary, bars, Holdings, Test changes, limits", v.every((x) => x != null) && v.every((x, i) => !i || x > v[i - 1]), JSON.stringify(y));

@@ -116,7 +116,9 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
 
   await section("first load", async () => {
     const page = await open(st(TWO));
-    like("the demo badge points to the button", await badge(page), /Get real prices/);
+    like("the demo badge says the prices are made up", await badge(page), /made-up prices/);
+    const near = await page.$$eval("#data-badge, #get-prices", (l) => { const [a, b] = l.map((x) => x.getBoundingClientRect()); return b.left - a.right < 24 && Math.abs(a.top + a.bottom - b.top - b.bottom) < 12; });
+    check("the button is right beside it", near && /Get real prices/.test(await page.innerText("#get-prices")), "");
     const lede = await page.innerText(".lede");
     check("the header no longer says nothing is ever sent", !/never sent/i.test(lede), lede);
     like("it says what is sent and to whom", lede, /ticker symbols.*key.*Massive/i);
