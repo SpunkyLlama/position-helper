@@ -30,6 +30,7 @@ Learning tool, not financial advice.
 2. In the app, add your holdings, press **Get real prices** and paste the key.
 3. Type any other tickers you're considering, and pick a sector for the ones the app doesn't know. Massive doesn't send sectors.
 4. Press **Get prices**. The free plan allows 5 calls a minute, so 15 tickers take about 3 minutes and 40 about 8. Nothing changes until it finishes, and Stop keeps what has arrived.
+5. Later, press it again to update. If only a few days are missing, it fetches those days instead of every ticker, and a day or two usually takes seconds. The result is the same as loading everything again.
 
 Prices are end of day, up to yesterday. Company filings and fund holdings still need the Python scripts below.
 
@@ -155,6 +156,8 @@ Three styles (Buffett-style quality, Ackman-style concentrated, Burry-style deep
 yfinance scrapes Yahoo's endpoints, so it can break or be rate limited without notice. The script downloads in batches of 20 with pauses and retries a failed batch. A ticker that returns nothing is listed in the app's badge as failed.
 
 Massive's closing prices allow for splits but not dividends, so `docs/prices.js` scales the prices before each ex-dividend date by 1 − dividend ÷ the close before it. Dividends in other currencies are left out. If Massive sends no dividends at all, the badge says so.
+
+A quick refresh uses one Massive call per missing weekday, each holding every US ticker's price for that day (about 1.3 MB). It is used only when that takes fewer calls than asking for each ticker, so with only a few tickers you usually get a full load. It starts from Massive's own unrounded prices saved in your browser, never from a Python file's Yahoo prices, and it asks for the last saved day again as a check. A ticker that has split since, has a different close on that day, or is missing from it (over-the-counter stocks are) is fetched again in full. A correction Massive makes to an older day is picked up only by a full load: **Use demo data** clears the saved prices, so the next load is a full one, but it also clears any filings and fund holdings you loaded.
 
 ## Bundle contents
 

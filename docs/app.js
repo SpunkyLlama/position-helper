@@ -303,7 +303,8 @@
   }
   function storedBundle() { return idb("readonly", function (s) { return s.get("bundle"); }).catch(function () { return memStore.bundle || null; }); }
   function storeBundle(b) { memStore.bundle = b; return idb("readwrite", function (s) { return s.put(b, "bundle"); }).catch(function () { /* kept in memory only */ }); }
-  /* Prices fetched so far, so a load that was stopped can carry on, even after a reload: { to, at, bars: { T: bars } }. */
+  /* The provider's own unrounded bars, complete up to `to`: { to, at, bars: { T: bars } }. A load that was stopped carries
+     on from them, even after a reload, and a quick refresh adds the days since. Prices from a Python file are never here. */
   function storedPart() { return idb("readonly", function (s) { return s.get("part"); }).catch(function () { return memStore.part || null; }); }
   function storePart(b) { memStore.part = b; return idb("readwrite", function (s) { return s.put(b, "part"); }).catch(function () { /* memory only */ }); }
   function clearPart() { delete memStore.part; return idb("readwrite", function (s) { return s["delete"]("part"); }).catch(function () { /* ignore */ }); }
@@ -396,7 +397,7 @@
      so nothing else in the app needs to know where prices came from. The key has its own entry in this browser: it is
      not in state, so it can't end up in a backup. */
   var PP = window.PRICES.providers[window.PRICES.use], PKEY = "position-helper-key-" + PP.id, PART_HOURS = 6;
-  var pr = { open: false, run: null, armed: false, have: {}, known: {} };   // run: { stop } while loading
+  var pr = { open: false, run: null, armed: false, have: {}, old: null, known: {} };   // run: { stop } while loading
   function heldTickers() { var seen = {}; state.holdings.forEach(function (h) { var t = String(h.t || "").trim().toUpperCase(); if (t) seen[t] = 1; }); return Object.keys(seen); }
   function wantTickers() { var seen = {}; heldTickers().concat("SPY", state.prices ? state.prices.extra : []).forEach(function (t) { seen[t] = 1; }); return Object.keys(seen); }
   /* { sector, name } for a ticker the app already has a sector for: from the prices loaded now, else from the demo list. */
@@ -410,7 +411,10 @@
   function stopPrices() { if (pr.run) pr.run.stop = true; }
   function openPrices() {
     // The demo file is only read here for its ticker names and sectors, which the provider doesn't send.
-    var part = storedPart().then(function (b) { pr.have = b && b.to === window.PRICES.lastDay(Date.now()) && Date.now() - b.at < PART_HOURS * 3600000 ? b.bars : {}; });
+    var part = storedPart().then(function (b) {
+      var now = b && b.to === window.PRICES.lastDay(Date.now()) && Date.now() - b.at < PART_HOURS * 3600000;
+      pr.have = now ? b.bars : {}; pr.old = b && !now ? { to: b.to, bars: b.bars } : null;
+    });
     var names = Object.keys(pr.known).length ? null : getJSON("data/demo.json").then(function (d) { Object.keys(d.tickers).forEach(function (t) { pr.known[t] = { sector: d.tickers[t].sector, name: d.tickers[t].name }; }); }).catch(function () { /* sectors can still be typed */ });
     return Promise.all([part, names]);
   }
@@ -420,6 +424,7 @@
     box.hidden = !pr.open; $("get-prices").setAttribute("aria-expanded", pr.open ? "true" : "false");
     if (!pr.open) { el.innerHTML = ""; return; }
     var want = wantTickers(), left = want.filter(function (t) { return !pr.have[t]; }).length, x = state.prices || { sectors: {}, funds: {}, extra: [] }, held = heldTickers();
+    var plan = window.PRICES.plan({ tickers: want, to: window.PRICES.lastDay(Date.now()), have: pr.have, old: pr.old }), time = takes(window.PRICES.seconds(PP, plan.calls));
     var ask = want.filter(function (t) { return !knownTicker(t).sector; }), names = {};
     Object.keys(pr.known).forEach(function (t) { names[pr.known[t].sector] = 1; }); Object.keys(x.sectors).forEach(function (t) { names[x.sectors[t]] = 1; });
     var opts = function (cur) { return '<option value="">Unknown</option>' + Object.keys(names).sort().map(function (n) { return '<option value="' + esc(n) + '"' + (n === cur ? " selected" : "") + ">" + esc(n) + "</option>"; }).join(""); };
@@ -435,7 +440,7 @@
           return '<div class="pp-row"><label for="pp-s-' + i + '">' + esc(t) + '</label><select class="pp-sec" id="pp-s-' + i + '" data-t="' + esc(t) + '">' + opts(x.sectors[t]) + '</select><label class="check"><input type="checkbox" class="pp-fund" id="pp-f-' + i + '" data-t="' + esc(t) + '"' + (x.funds[t] ? " checked" : "") + "> This is a fund</label></div>";
         }).join("") + "</div>" : "") +
       '<div class="row-actions">' + (pr.run ? '<button class="btn ghost small" id="pp-stop" type="button">Stop</button><span id="pp-prog" class="small-note">' + esc(pr.run.text) + "</span>"
-        : '<button class="btn small" id="pp-go" type="button">' + (pr.armed ? "Replace my file's prices" : "Get prices") + '</button><span class="small-note">' + (left ? "Takes " + takes(window.PRICES.seconds(PP, left + 1)) + " for " + count(left, "ticker") + ". The free plan allows " + PP.calls + " calls a minute." : "These were fetched in the last few hours, so it takes a few seconds.") + "</span>") + "</div>";
+        : '<button class="btn small" id="pp-go" type="button">' + (pr.armed ? "Replace my file's prices" : "Get prices") + '</button><span class="small-note">' + (plan.quick ? "Fetches only what is new since " + plan.from + ", which takes " + time + "." : left ? "Takes " + time + " for " + count(left, "ticker") + ". The free plan allows " + PP.calls + " calls a minute." : "These were fetched in the last few hours, so it takes a few seconds.") + "</span>") + "</div>";
     if ($("pp-key")) $("pp-key").value = typed;
     if (half != null) $("pp-extra").value = half;
     if (act && $(act)) $(act).focus();
@@ -454,14 +459,15 @@
     pr.armed = false; pricesMsg(""); renderPrices(); $("pp-stop").focus();
     openPrices().then(function () {
       part = { to: to, at: Date.now(), bars: Object.assign({}, pr.have) };
-      return window.PRICES.load({ provider: PP, key: key, tickers: want, to: to, have: pr.have, stopped: function () { return run.stop; },
-        onBars: function (t, bars) { pr.have[t] = part.bars[t] = bars; storePart(part); },
+      return window.PRICES.load({ provider: PP, key: key, tickers: want, to: to, have: pr.have, old: pr.old, stopped: function () { return run.stop; },
+        onBars: function (t, bars) { if (part.to !== to) part = { to: to, at: Date.now(), bars: Object.assign({}, pr.have) }; pr.have[t] = part.bars[t] = bars; storePart(part); },
+        onDay: function (through, bars) { part = { to: through, at: Date.now(), bars: Object.assign({}, bars, through === to ? pr.have : {}) }; if (through === to) pr.have = Object.assign({}, part.bars); storePart(part); },
         onProgress: function (n, of) { run.text = n + " of " + of + (n < of ? ", " + takes(window.PRICES.seconds(PP, of - n)) + " left" : ""); if ($("pp-prog")) $("pp-prog").textContent = run.text; } });
     }).then(function (got) { endPrices(run, want, got); }).catch(function (e) { endPrices(run, want, { end: "error", bars: {} }); if (window.console) console.error(e); });
   }
   function endPrices(run, want, got) {
     var n = Object.keys(got.bars).length, had = !!document.activeElement && document.activeElement.id === "pp-stop";
-    var again = n ? " The " + count(n, "ticker") + " fetched so far " + (n === 1 ? "is" : "are") + " kept, so the next try starts from there." : "", end = run.stop ? "stop" : got.end, bad = true, m;
+    var again = n ? " The " + count(n, "ticker") + " fetched so far " + (n === 1 ? "is" : "are") + " kept, so the next try starts from there." : got.days ? " The " + count(got.days, "day") + " fetched so far " + (got.days === 1 ? "is" : "are") + " kept, so the next try starts from there." : "", end = run.stop ? "stop" : got.end, bad = true, m;
     pr.run = null;
     if (end === "key") { lsDel(PKEY); m = PP.name + " didn't accept that key, so nothing changed. Check it and paste it again."; }
     else if (end === "stop") { m = "Stopped. Your prices haven't changed." + again; bad = false; }
