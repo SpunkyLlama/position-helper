@@ -2238,7 +2238,7 @@
     var html = "<h2>Filing metrics</h2>";
     if (!co) { el.innerHTML = html + '<p class="empty">No filing data for ' + esc(c.h.t || "this holding") + ". Funds and ETFs file no financial statements. For stocks, run scripts/fetch_filings.py and load out/filings.json.</p>"; return; }
     var L0 = co.latest;
-    html += '<p class="small-note" style="margin:6px 0 12px">' + esc(co.name) + (L0 ? ". Latest: " + esc(L0.form) + " filed " + esc(L0.filed) + " (period ending " + esc(L0.periodEnd) + ")." : ".") + " Quarters are rebuilt from the SEC's year-to-date figures.</p>";
+    html += '<p class="small-note" style="margin:6px 0 12px">' + esc(String(co.name).replace(/\.$/, "")) + (L0 ? ". Latest: " + esc(L0.form) + " filed " + esc(L0.filed) + " (period ending " + esc(L0.periodEnd) + ")." : ".") + " Quarters are rebuilt from the SEC's year-to-date figures.</p>";
     var qs = co.quarters.slice(-8).reverse();
     var cell = function (v, def) { return v == null ? "n/a" : fmtM(v, def); };
     html += '<div class="table-scroll"><table><thead><tr><th>Quarter end</th><th class="num">Revenue</th><th class="num">YoY</th><th class="num">Gross margin</th><th class="num">Op. margin</th><th class="num">OCF ÷ NI</th><th class="num">FCF after SBC</th><th class="num">Share count YoY</th><th class="num">DSO</th></tr></thead><tbody>' +

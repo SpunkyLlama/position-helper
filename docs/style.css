@@ -67,7 +67,7 @@ p { margin: 0; } code { font-family: var(--f-mono); font-size: 13px; background:
 input, select { font: inherit; font-family: var(--f-mono); font-size: 14px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; width: 100%; min-width: 0; }
 td input, td select { padding: 4px 6px; font-size: 13px; }
 td select { min-width: 112px; }
-.stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; margin: 0; font-variant-numeric: tabular-nums; }
+.stats { display: grid; grid-template-columns: minmax(min(45%, 210px), 1fr) minmax(0, auto); gap: 6px 14px; margin: 0; font-variant-numeric: tabular-nums; }
 .stats dt { color: var(--muted); font-size: 13px; } .stats dd { margin: 0; font-family: var(--f-mono); font-size: 14px; text-align: right; }
 .pos { color: var(--gain); } .neg { color: var(--loss); } .amb { color: var(--warn); }
 .table-scroll { overflow-x: auto; position: relative; }   /* relative: a .visually-hidden heading inside would widen the page */
