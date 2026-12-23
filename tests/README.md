@@ -205,6 +205,14 @@ node tests/twoaccounts.test.cjs
 
 Splitting a holding across a taxable account and an IRA must not change any portfolio-level answer. The suite opens the same portfolio whole and split, and requires the Balance check, Test changes, Portfolio what-if and descriptive stats to read the same. It also checks the limit, targets, correlation and effective N by hand, Decide's room and trim figures, and that margin math still leaves the IRA out.
 
+## GOOG and GOOGL as one stock
+
+```
+node tests/shareclasses.test.cjs
+```
+
+The two classes count as one stock for the per-stock limit (with and without funds), targets, pairs, clusters, effective N, Decide, Test changes, both what-ifs and the Screen list, in either row order. The suite works the figures out by hand and checks what must stay per class: volatility, falls, missing price data, tax and trades. Other share classes stay separate.
+
 ## Picking the account in Test changes
 
 ```
