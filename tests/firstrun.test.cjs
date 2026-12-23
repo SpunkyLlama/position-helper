@@ -86,7 +86,7 @@ async function words(page) {
     check("an unfinished setup is still there after a reload", await card(page), "gone");
     await done("empty", page);
     for (const [n, state] of [["with holdings", st()], ["without holdings", st({ holdings: [] })], ["from an old version", { holdings: BUSY }]]) {
-      page = await open(state); check("saved data " + n + ": no card", !(await card(page)), "card shown"); await done(n, page);
+      page = await open(state); check("saved data " + n + ": no card, and no gap where it was", !(await card(page)) && !(await page.isVisible("#setup")), "card shown"); await done(n, page);
     }
   });
 
@@ -111,7 +111,7 @@ async function words(page) {
   });
 
   await section("wording", async () => {
-    const margin = { loan: "38000", maint: 60, rate: "" };
+    const margin = { loan: "52000", maint: 60, rate: "" };
     let page = await open(st({ margin, setup: "skipped" }));
     const a = await words(page);
     eq("skipped: nothing says \"your\" limit", a.match(OWN), null);
@@ -123,7 +123,8 @@ async function words(page) {
     await page.reload(); await ready(page);
     const b = await words(page);
     eq("confirmed: nothing says \"the starting\"", b.match(START), null);
-    eq("the checks are the same either way", b.replace(OWN, (m) => m.replace(/^your/i, "the starting")), a);
+    const A = a.split("\n"), B = b.replace(OWN, (m) => m.replace(/^your/i, "the starting")).split("\n"), at = A.findIndex((l, i) => l !== B[i]);
+    check("the checks are the same either way", at < 0 && A.length === B.length, "line " + at + ": " + JSON.stringify([A[at], B[at]]).slice(0, 400));
     await done("wording", page);
     page = await open(st({ setup: "skipped" }));
     await page.fill("#l-maxSector", "45"); await page.dispatchEvent("#l-maxSector", "change");
@@ -135,7 +136,7 @@ async function words(page) {
     await page.reload(); await ready(page);
     eq("... and it doesn't come back", [await card(page), await page.isVisible("#limits-ok")], [false, true]);
     await done("skip", page);
-    const app = fs.readFileSync(path.join(DOCS, "app.js"), "utf8"), left = app.split("\n").map((l, i) => [i + 1, l]).filter((x) => /your " \+ (L|Lm|max|margin|d\.margin|state\.limits)\b/.test(x[1])).map((x) => x[0]);
+    const app = fs.readFileSync(path.join(DOCS, "app.js"), "utf8"), left = app.split("\n").map((l, i) => [i + 1, l]).filter((x) => /your " \+ (L|Lm|max|margin|d\.margin|state\.limits|cap)\b/.test(x[1])).map((x) => x[0]);
     eq("no message in app.js has \"your\" typed in before a limit", left, []);
   });
 
@@ -147,7 +148,7 @@ async function words(page) {
     like("past 12 months: a caution", await (async () => { await page.fill(".tc-t", "NVDA"); await page.fill(".tc-amt", "1"); await page.dispatchEvent(".tc-amt", "change"); return page.innerText("#tchanges"); })(), /one year of price history/);
     await page.fill("#tc-mo", "3"); await page.dispatchEvent("#tc-mo", "change");
     check("up to 12 months: none", !/one year of price history/.test(await page.innerText("#tchanges")), "shown");
-    await page.fill("#cash", "5"); await page.dispatchEvent("#cash", "change");
+    await page.fill("#cash", "5"); await page.press("#cash", "Tab");
     eq("your own months stay when something else changes", await page.inputValue("#tc-mo"), "3");
     await page.setInputFiles("#restore-file", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(file(horizon("short"))) }); await page.click("#rs-apply");
     eq("after a restore", await months(page), ["6", "6"]);
@@ -162,7 +163,7 @@ async function words(page) {
     const put = async (state) => { await page.setInputFiles("#restore-file", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(file(state)) }); await page.waitForSelector("#rs-apply"); };
     check("the card offers it", (await page.locator('#setup label[for="restore-file"]').count()) === 1, "no link");
     await put(st());
-    check("the preview is scrolled into view", await page.$eval("#rs-apply", (e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "off screen");
+    check("the preview is scrolled into view", await page.$eval("#rs-apply", (e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), await page.$eval("#rs-apply", (e) => JSON.stringify([e.getBoundingClientRect().top, innerHeight, scrollY])));
     await page.click("#rs-apply");
     eq("an older backup counts as confirmed", [await card(page), "setup" in (await saved(page))], [false, false]);
     await page.click("#rs-undo");

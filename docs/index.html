@@ -34,6 +34,7 @@
 
   <!-- PORTFOLIO -->
   <section id="p-portfolio" class="tabpanel" role="tabpanel" aria-labelledby="t-portfolio">
+    <div id="setup"></div>
     <div class="grid">
       <div class="col">
         <div class="panel">
@@ -74,7 +75,8 @@
             <div class="field"><label for="l-volBudget" data-tip="vol">Largest yearly swing for the portfolio (%)</label><input id="l-volBudget" type="number" min="1" max="100" step="1"></div>
             <div class="field"><label for="l-ddBudget" data-tip="drawdown">Review a stock after it falls (%)</label><input id="l-ddBudget" type="number" min="1" max="100" step="1"></div>
           </div>
-          <p class="small-note">Defaults are placeholders. Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
+          <div id="limits-start"></div>
+          <p class="small-note">Set the numbers you would defend. Volatility and drawdown use the last 252 trading days.</p>
         </div>
         <div class="panel" id="strategy-panel">
           <h2>Strategy</h2>
@@ -95,7 +97,7 @@
             <div class="field"><label for="sp-pct">Share %</label><input id="sp-pct" type="number" min="0" max="100" step="any"></div>
             <div class="field"><label>&nbsp;</label><button class="btn ghost small" id="sp-add" type="button">Add to split</button></div>
           </div>
-          <p class="small-note">Targets are your plan; limits are your hard rules. A holding's role and target range are set in the Holdings table. Drift from a target shows under "Against your targets" in the Balance check. An ETF's split spreads its weight over the sectors you type, from its fact sheet; the part you leave out stays in its own sector. The horizon is saved for later steps; nothing uses it yet.</p>
+          <p class="small-note">Targets are your plan; limits are your hard rules. A holding's role and target range are set in the Holdings table. Drift from a target shows under "Against your targets" in the Balance check. An ETF's split spreads its weight over the sectors you type, from its fact sheet; the part you leave out stays in its own sector. The horizon sets where Test changes, What if and Compare plans open: short term at 6 months, long term at 36, not chosen at 12.</p>
         </div>
       </div>
     </div>

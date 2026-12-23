@@ -177,6 +177,11 @@ select[data-f="role"] { min-width: 132px; }
 .lens td:last-child { white-space: normal; }
 .lens .table-scroll + .small-note { margin-top: 10px; }
 
+/* First run (step 8) */
+#setup:empty, #wi-far:empty { display: none; } #setup .panel { border-color: var(--accent); } .su-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 18px; align-items: start; }
+.su-grid .small-note { margin: 4px 0 0; } #su-err { margin: 12px 0 0; color: var(--loss); font-weight: 600; } #su-err:empty { display: none; }
+.su-grid [aria-invalid="true"] { border-color: var(--loss); } #limits-start { margin: 10px 0 14px; } #limits-start .btn { margin-top: 8px; } #limits-start:empty { display: none; }
+
 /* Import preview (step 6) */
 #import-box:empty { display: none; } #import-box { margin: 14px 0; padding: 14px; border: 1px solid var(--accent); border-radius: 6px; }
 #import-box h3 { margin: 0 0 4px; overflow-wrap: anywhere; } #import-box details { margin-top: 10px; } #import-box summary { cursor: pointer; font-weight: 600; }
