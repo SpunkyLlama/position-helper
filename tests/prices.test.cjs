@@ -6,7 +6,12 @@
      PRICES.adjust(): the provider's closes allow for splits but not dividends. Each price before an ex-dividend date is
        scaled by 1 - dividend / the close before that date.
      PRICES.load(): at most 5 calls in any window, a wait and retry on 429, the key only in the Authorization header,
-       and an end reason of done, stop, network, key or limit. What was fetched before it ended is returned. */
+       and an end reason of done, stop, network, key or limit. What was fetched before it ended is returned.
+   Quick refresh (plan approved 2026-12-23): load({ old: { to, bars } }) with unrounded bars from an earlier load gives
+     exactly what a full load gives, in fewer calls. One call holds every ticker's price for a day.
+     PRICES.plan() picks it only when it takes fewer calls. The last saved day is asked for again: a ticker that split
+     since then, is missing from that day, or has a different close is fetched in full. Any other trouble with those
+     calls means a full load. onDay(through, bars) hands over what is complete up to a date, so Stop loses nothing. */
 const fs = require("fs"), path = require("path"), vm = require("vm"), { spawnSync } = require("child_process");
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail: ok ? "" : detail });
@@ -135,6 +140,90 @@ function python(list, histories, failed) {
     eq("Stop keeps what came", [r.end, Object.keys(r.bars)], ["stop", ["AAA"]]);
     x = rig(good); r = await P.load(x.opts({ tickers: ["AAA", "BBB"], have: { AAA: [["2026-12-22", 9, 9]] } }));
     eq("prices it already has are not asked for again", [r.end, r.bars.AAA, x.calls.some((c) => /\/AAA\//.test(c.url))], ["done", [["2026-12-22", 9, 9]], false]);
+  });
+
+  /* A pretend market, answering all four kinds of call. As with the real one, closes allow for every split up to today,
+     unrounded; a holiday has no results; and tickers traded over the counter are missing from the whole-day call. */
+  const DAYS = []; for (let d = Date.UTC(2025, 9, 1); d <= Date.UTC(2026, 11, 31); d += 864e5) { const x = new Date(d); if (x.getUTCDay() % 6 && !["2026-11-26", "2026-12-25"].includes(x.toISOString().slice(0, 10))) DAYS.push(x.toISOString().slice(0, 10)); }
+  const ALL = ["DIVS", "PLAIN", "SPLIT", "TODAY", "OTCX", "HALT", "FIXED", "BRK-B"];
+  const SPLITS = [["SPLIT", "2026-12-17", 1, 3], ["TODAY", "2026-12-23", 7, 1], ["PLAIN", "2026-06-01", 1, 3], ["DIVS", "2027-01-15", 1, 2]];
+  const PAYS = [["DIVS", "2026-12-18", 0.37], ["DIVS", "2026-09-18", 0.36], ["SPLIT", "2026-12-10", 0.9], ["SPLIT", "2026-12-21", 0.3], ["BRK-B", "2026-12-16", 1.11]];
+  function market(today, o) {
+    o = o || {}; const last = P.lastDay(Date.parse(today + "T15:00:00Z")), raw = {};
+    const adj = (t, d) => SPLITS.reduce((f, x) => x[0] === t && x[1] > d && x[1] <= today ? f * x[2] / x[3] : f, 1);
+    ALL.concat("NEW").forEach((t, k) => { const g = rng(100 + k); let p = 60 + 90 * g(); raw[t] = DAYS.map((d) => { p *= Math.exp((g() - 0.495) * 0.04); return [d, +p.toFixed(2), 1e5 * g()]; }).filter((r) => !(t === "HALT" && r[0] >= "2026-12-18") && r[0] <= last); });
+    if (today >= "2026-12-16") raw.FIXED.forEach((r) => { if (r[0] === "2026-12-14") r[1] += 0.05; });   // corrected after the first load
+    const bar1 = (t, r) => ({ t: ms(r[0]), T: t.replace("-", "."), c: r[1] * adj(t, r[0]), v: r[2] / adj(t, r[0]) });
+    return (url) => {
+      const q = new URL(url).searchParams, m = /ticker\/([^/]+)\/range\/1\/day\/([\d-]+)\/([\d-]+)/.exec(url), g = /grouped\/locale\/us\/market\/stocks\/([\d-]+)/.exec(url), list = (q.get("ticker.any_of") || "").replace(/\./g, "-").split(",");
+      const ok = (results) => ({ status: 200, body: results.length ? { results } : { resultsCount: 0 } });
+      if (g) return o.day && (!o.on || o.on === g[1]) ? { status: o.day, body: {} } : ok(ALL.concat("NEW").filter((t) => t !== "OTCX").flatMap((t) => raw[t].filter((r) => r[0] === g[1] && !(o.late === g[1])).map((r) => bar1(t, r))));
+      if (m) return ok((raw[m[1].replace(".", "-")] || []).filter((r) => r[0] >= m[2] && r[0] <= m[3]).map((r) => bar1(m[1].replace(".", "-"), r)));
+      if (/splits/.test(url)) return o.splits ? { status: o.splits, body: {} } : ok(SPLITS.filter((x) => list.includes(x[0]) && x[1] > (q.get("execution_date.gt") || "") && x[1] <= (q.get("execution_date.lte") || "9")).map((x) => ({ ticker: x[0], execution_date: x[1], split_from: x[2], split_to: x[3] })));
+      return ok(PAYS.filter((x) => list.includes(x[0]) && x[1] >= q.get("ex_dividend_date.gte") && x[1] <= q.get("ex_dividend_date.lte")).map((x) => ({ ticker: x[0].replace("-", "."), ex_dividend_date: x[1], cash_amount: x[2], split_adjusted_cash_amount: x[2] * adj(x[0], x[1]), currency: "USD" })));
+    };
+  }
+  async function loadAt(today, o, mk) {
+    const x = rig(market(today, mk)); x.t = Date.parse(today + "T15:00:00Z");
+    const saves = [], r = await P.load(x.opts(Object.assign({ tickers: ALL, to: P.lastDay(x.t), onDay: (d, b) => saves.push({ to: d, bars: JSON.parse(JSON.stringify(b)) }) }, o)));
+    r.kinds = x.calls.map((c) => /splits/.test(c.url) ? "splits" : /dividends/.test(c.url) ? "divs" : (/stocks\/([\d-]{10})/.exec(c.url) || /ticker\/([^/]+)/.exec(c.url))[1]); r.saves = saves; r.urls = x.calls.map((c) => c.url); r.took = (x.t - Date.parse(today + "T15:00:00Z")) / 1000; return r;
+  }
+  const bundle = (r, L) => { const h = {}; (L || ALL).forEach((t) => { if (r.bars[t]) h[t] = P.adjust(r.bars[t], r.divs[t] || []); }); return JSON.parse(JSON.stringify(P.buildBundle((L || ALL).map((t) => ({ ticker: t, sector: "", name: "" })), h, [], T0))); };
+  const twins = (name, a, b, L) => { const o = (x) => (L || ALL).map((t) => [t, x.bars[t]]); eq(name + ": the same bars as a full load", o(a), o(b)); eq(name + ": the same figures as a full load", bundle(a, L), bundle(b, L)); };
+  const old = async (today, o) => { const r = await loadAt(today, o); return { to: P.lastDay(Date.parse(today + "T15:00:00Z")), bars: r.bars }; };
+
+  await section("quick refresh", async () => {
+    const base = await old("2026-12-15"), one = await old("2026-12-22"), was = JSON.stringify(base);
+    let q = await loadAt("2026-12-23", { old: one }), f = await loadAt("2026-12-23");
+    twins("one day", q, f);
+    eq("one day: dividends, splits, the last day again, the new day, then only the tickers that need it", q.kinds, ["divs", "splits", "2026-12-21", "2026-12-22", "TODAY", "OTCX", "HALT"]);
+    eq("a full load asks once per ticker", f.kinds, ["divs"].concat(ALL.map((t) => t.replace("-", "."))));
+    q = await loadAt("2026-12-17", { old: base }); f = await loadAt("2026-12-17"); twins("a split today, and a corrected close", q, f);
+    check("both are fetched in full, the untouched ones aren't", ["SPLIT", "FIXED"].every((t) => q.kinds.includes(t)) && !["DIVS", "PLAIN", "BRK.B"].some((t) => q.kinds.includes(t)), q.kinds.join());
+    q = await loadAt("2026-12-18", { old: base }); twins("a split and a dividend in between", q, await loadAt("2026-12-18"));
+    q = await loadAt("2026-12-22", { old: await old("2026-12-18") }); twins("a dividend, over a weekend", q, await loadAt("2026-12-22"));
+    check("a weekend day is never asked for", !q.kinds.some((k) => /-(19|20)$/.test(k)), q.kinds.join());
+    check("the made-up market has prices with more than 4 decimals", q.bars.PLAIN.some((b) => Math.abs(b[1] * 1e4 - Math.round(b[1] * 1e4)) > 1e-3), "");
+    q = await loadAt("2026-12-29", { old: await old("2026-12-24") }); f = await loadAt("2026-12-29"); twins("a holiday", q, f);
+    check("the holiday was asked for, and has no row", q.kinds.includes("2026-12-25") && !q.bars.PLAIN.some((b) => b[0] === "2026-12-25"), q.kinds.join());
+    q = await loadAt("2026-12-26", { old: await old("2026-12-24") }); twins("ending on a holiday", q, await loadAt("2026-12-26"));
+    q = await loadAt("2026-12-28", { old: { to: "2026-12-25", bars: q.bars } }); twins("and again from there", q, await loadAt("2026-12-28"));
+    eq("what it was given isn't changed", JSON.stringify(base), was);
+    q = await loadAt("2026-12-23", { old: one, tickers: ALL.concat("NEW") }); twins("a ticker added since", q, await loadAt("2026-12-23", { tickers: ALL.concat("NEW") }), ALL.concat("NEW"));
+    const drop = ["DIVS", "PLAIN", "FIXED", "BRK-B"]; q = await loadAt("2026-12-23", { old: one, tickers: drop });
+    eq("a ticker no longer wanted is left out", [Object.keys(q.bars).sort(), q.kinds], [drop.slice().sort(), ["divs", "splits", "2026-12-21", "2026-12-22"]]);
+    check("four calls take seconds, not minutes", q.took < 10, q.took + "s");
+    check("the key stays out of these addresses too", q.urls.every((u) => !/KEY123/.test(u)), "");
+  });
+
+  await section("quick refresh: when it isn't used, or fails", async () => {
+    const one = await old("2026-12-22"), f = await loadAt("2026-12-23");
+    const plan = (o) => { const p = P.plan(Object.assign({ tickers: ALL, to: "2026-12-22", old: one }, o)); return [p.quick, p.calls]; };
+    eq("eight tickers, one day: 4 calls", plan(), [true, 4]);
+    eq("no earlier prices: a full load", plan({ old: null }), [false, 9]);
+    eq("three tickers: a full load is no slower", plan({ tickers: ALL.slice(0, 3) }), [false, 4]);
+    eq("four tickers: quick", plan({ tickers: ALL.slice(0, 4) }), [true, 4]);
+    eq("too many days missing: a full load", plan({ to: "2027-01-08" }), [false, 9]);
+    eq("a clock set back: a full load", plan({ to: "2026-12-18" }), [false, 9]);
+    eq("prices it already has aren't counted", plan({ old: null, have: one.bars }), [false, 1]);
+    let q = await loadAt("2026-12-23", { old: { to: "2026-10-01", bars: Object.fromEntries(ALL.map((t) => [t, one.bars[t].filter((b) => b[0] < "2026-10-02")])) } });
+    eq("after a long gap it loads in full", q.kinds, f.kinds); twins("long gap", q, f);
+    for (const [name, mk] of [["the day call is refused", { day: 403 }], ["only the newest day is refused", { day: 403, on: "2026-12-22" }], ["the splits call is refused", { splits: 403 }], ["the last saved day comes back empty", { late: "2026-12-21" }]]) {
+      q = await loadAt("2026-12-23", { old: one }, mk); eq(name + ": still done", q.end, "done"); twins(name, q, f);
+    }
+    // The newest day wasn't published yet. It has to be asked for next time, not taken for a holiday.
+    q = await loadAt("2026-12-23", { old: one }, { late: "2026-12-22" }); eq("an unpublished day: nothing for it yet", q.bars.PLAIN[q.bars.PLAIN.length - 1][0], "2026-12-21");
+    q = await loadAt("2026-12-24", { old: { to: "2026-12-22", bars: q.bars } }); twins("it is filled in next time", q, await loadAt("2026-12-24"));
+  });
+
+  await section("quick refresh: Stop and carry on", async () => {
+    const start = await old("2026-12-15"), saves = [];
+    let q = await loadAt("2026-12-18", { old: start, stopped: () => saves.length >= 2, onDay: (d, b) => saves.push({ to: d, bars: JSON.parse(JSON.stringify(b)) }) });
+    eq("it ends as stopped, with one new day kept", [q.end, saves.length, saves[1].to, q.days], ["stop", 2, "2026-12-15", 1]);
+    check("a ticker that split is not among the kept ones", !saves[1].bars.SPLIT && !!saves[1].bars.PLAIN, Object.keys(saves[1].bars).join());
+    q = await loadAt("2026-12-18", { old: saves[1], tickers: ["DIVS", "PLAIN", "BRK-B", "HALT", "SPLIT"] });
+    twins("carrying on", q, await loadAt("2026-12-18", { tickers: ["DIVS", "PLAIN", "BRK-B", "HALT", "SPLIT"] }), ["DIVS", "PLAIN", "BRK-B", "HALT", "SPLIT"]);
+    const w = await loadAt("2026-12-28", { old: await old("2026-12-24") }); eq("the last save is good up to the day asked for", w.saves[w.saves.length - 1].to, "2026-12-27");
   });
 
   await section("dates", () => {

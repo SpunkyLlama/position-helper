@@ -4,8 +4,8 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-22: `main` at `713616b` (#41). All 19 browser suites pass (618 checks, counted 2026-12-20; #41 added
-only this file), and CI runs them on every PR.
+As of 2026-12-23: `main` at `d0e49b6` (#56). All 30 browser suites (1,352 checks) and 3 Python tests pass, and CI runs
+them on every PR.
 
 ## How the work runs
 
@@ -43,8 +43,8 @@ only this file), and CI runs them on every PR.
 | 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | Done: #50 |
 | 6 | CSV import that updates holdings without wiping roles, targets and kill rules; broker files; then a backup file | G4 | medium | 2b | Done: #51, #52, #53; a real broker file is untried |
 | 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | Done: #54, setup card, "the starting" limits until confirmed, horizon sets the starting months |
-| 9a | Get real prices in the browser with your own Massive key | G4 | high | 8 | Built: `docs/prices.js`, same figures as `fetch_data.py` |
-| 9b | Quick refresh: only the days that are missing | G4 | medium | 9a | Next |
+| 9a | Get real prices in the browser with your own Massive key | G4 | high | 8 | Done: #55, `docs/prices.js`, same figures as `fetch_data.py` |
+| 9b | Quick refresh: only the days that are missing | G4 | medium | 9a | Built: `PRICES.plan()` and the quick part of `PRICES.load()` |
 | 9c | Holdings guide: a prompt for people whose AI app is connected to Robinhood, CSV for the rest | G4 | low | 9a | After 9b |
 | 9d | Test whether a small Supabase server could make a Connect button work. No app change | G4 | medium | 9c | Owner's go-ahead first |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |

@@ -241,5 +241,7 @@ node tests/getprices.test.cjs
 The first needs Python 3 but no browser: it runs the same made-up rows through `scripts/fetch_data.py` and
 `docs/prices.js` and expects the same figures to the last digit, then checks dividend adjustment by hand-worked numbers
 and the calls to the price provider with a pretend clock. The second drives the "Get real prices" panel against a
-pretend Massive: a full load, Stop, a lost connection, a bad key, and where the key does and doesn't end up. Neither uses
-a real key or the network.
+pretend Massive: a full load, Stop, a lost connection, a bad key, and where the key does and doesn't end up. Both check
+that a quick refresh gives exactly what a full load gives: across dividends, splits (one on the day itself), a holiday, a
+weekend, a trading halt, a corrected price, an over-the-counter ticker, Stop, and a refused call. Neither uses a real key
+or the network.
