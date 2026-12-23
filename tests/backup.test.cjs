@@ -182,7 +182,8 @@ const sorted = (x) => Array.isArray(x) ? x.map(sorted) : x && typeof x === "obje
     await put(page, "#data-file", "b.json", file(SMALL));
     like("a backup under Load market data: which button to use", await toast(page, "Restore backup"), /Restore backup/);
     await put(page, "#restore-file", "x.json", file(SMALL, [], { version: 9 }));
-    await toast(page, "newer version");
+    await toast(page, "newer version"); await page.waitForTimeout(3000);
+    like("a long message stays up long enough to read", await page.innerText("#toast"), /newer version/);
     eq("nothing changed, nothing opened", [JSON.stringify(await raw(page)) === JSON.stringify(before), await page.innerText("#import-box")], [true, ""]);
     const X = '<img src=x onerror="window.hit=1">', bad = JSON.parse(JSON.stringify(FULL));
     bad.holdings[0].t = X; bad.holdings[1].sh = X; bad.hidden = [X]; bad.strategy.sectorTargets[X] = [1, 2]; bad.strategy.etfSplits[X] = { [X]: 5 };
