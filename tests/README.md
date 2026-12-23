@@ -183,6 +183,14 @@ node tests/backup.test.cjs
 
 A backup carries everything you typed to another browser. The suite checks a full round trip, that nothing is saved before Restore, that Undo puts back holdings, settings and journal, that damaged, foreign and newer files are refused, and that nothing in a file can run as code.
 
+## First run
+
+```
+node tests/firstrun.test.cjs
+```
+
+A browser with nothing saved gets a card asking for limits, maintenance rate and horizon. The suite checks who sees it, bad numbers, skipping, that unconfirmed limits are called "the starting" limits and never "yours", backups, and that the horizon sets the starting months.
+
 ## One stock in two accounts
 
 ```

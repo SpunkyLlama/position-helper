@@ -4,7 +4,7 @@ A static web app (GitHub Pages) plus a local Python script that fetches prices.
 
 - **Decide**: a decision tree for a stock you own, with the arithmetic for your position.
 - **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it. Each position can also carry a role (core, growth, income, diversifier or speculative) and a target weight range.
-- **Strategy** (Portfolio tab): your horizon and target ranges per sector. Targets are your plan, limits are your hard rules: drift from a target is listed under "Against your targets" in the Balance check, apart from the limit flags. The horizon is saved but not used yet.
+- **Strategy** (Portfolio tab): your horizon and target ranges per sector. Targets are your plan, limits are your hard rules: drift from a target is listed under "Against your targets" in the Balance check, apart from the limit flags. The horizon sets where Test changes, What if and Compare plans open: 6 months for short term, 36 for long term, 12 when not chosen. You can change the months each time.
 - **Definitions**: a ? icon beside each limit, margin input, Balance figure, target, role and what-if slider shows what the term means, a worked example, and what it is for when you plan. Hover or focus it to read; click or tap to pin it; Escape closes. **Terms used in this app**, at the bottom of the Portfolio tab, lists them all.
 - **Margin** (Portfolio tab: margin loan, maintenance % (30 unless you change it), optional interest rate): with a loan, every weight, limit and target is a share of your equity (holdings + cash − loan), so weights add up to more than 100%. The Balance check shows equity, leverage, the cushion before a margin call, the market fall that would bring one (also as an S&P 500 fall, using your holdings' beta), the fall in one sector alone that would, and the interest a year. The call math uses taxable holdings only (an IRA cannot be margined), and cash offsets the loan. It assumes one maintenance rate and no forced sales, so treat it as a best case. Add shares and the ladder can borrow on margin, and warn when a buy would break Reg T's 50% initial requirement. The Portfolio what if shows equity before and after, and flags a scenario that brings a margin call.
 - **Concentration** (Balance check): the effective number of positions (1 ÷ the sum of squared weights, over holdings only, so cash does not change it: seven equal holdings give 7, one large holding pulls it down), and groups of holdings that move together. Holdings are linked when their correlation is over your max pair correlation, and links chain, so A–B and B–C make one group even if A and C are not linked. A group whose combined weight is over your per-stock limit is flagged as one bet. Target ranges show as dashed boxes on the stock and sector bars; a sector you target but do not hold gets a 0% bar.
@@ -63,6 +63,15 @@ SEC_USER_AGENT="Your Name you@example.com" python scripts/fetch_etf_holdings.py
 In the Decide tab, **Thesis kill rules** lets you write up to three rules per holding, such as "gross margin falls below 45% for 2 quarters". A tripped rule shows as a flag and offers the thesis branch of the decision tree.
 
 The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the filings panel works on the demo.
+
+## First run
+
+A browser with nothing saved shows a **Set your rules** card on the Portfolio tab: the five balance limits, the maintenance rate and the horizon. The numbers filled in are a starting point, not advice.
+
+- **Use these numbers** saves them. Change them any time under Balance limits, Holdings and Strategy.
+- **Skip for now** leaves the starting numbers on. Every check still runs, but messages say "the starting 10% per-stock limit" instead of "your", until you press "These are my limits" or change a limit.
+- Data saved before this step, and older backups, count as confirmed.
+- Past 12 months, the ranges stretch one year of price history, so treat them as rough.
 
 ## Importing holdings (Portfolio tab)
 

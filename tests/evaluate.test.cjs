@@ -63,6 +63,7 @@ async function fresh(browser, base) {
   page.on("pageerror", (e) => page.errs.push(e.message));
   await page.goto(base);
   await page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0);
+  await page.click("#su-ok"); // first run (step 8): confirm the limits, so the page says "your" as evaluate() does
   await page.setInputFiles("#import-file", { name: "h.csv", mimeType: "text/csv", buffer: fs.readFileSync(path.join(__dirname, "magnificent7-drift.csv")) });
   await page.waitForSelector("#balance .bars");
   return page;
