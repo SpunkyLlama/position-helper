@@ -216,6 +216,23 @@ function betaOf(t) {
     await page.context().close();
   });
 
+  // A holding in each of 11 sectors makes one very long value, which used to squeeze every label to a word a line.
+  await section("labels keep their room", async () => {
+    const page = await open(browser, base, { holdings: ["AAPL", "GOOGL", "AMZN", "PG", "JNJ", "JPM", "CVX", "CAT", "NEE", "PLD", "LIN"].map((t) => H(t)), cash: 0, limits: LIMITS, pick: "0", hidden: [], margin: M(60000, 30, 6) });
+    const look = () => page.$$eval("#balance dl.stats dt", (l) => l.map((e) => { const r = document.createRange(); r.selectNodeContents(e.firstChild); return { t: e.textContent, w: e.getBoundingClientRect().width, lines: r.getClientRects().length }; }));
+    let l = await look();
+    check("wide screen: every Balance label is on one line", l.length >= 10 && l.every((x) => x.lines === 1), JSON.stringify(l.filter((x) => x.lines !== 1)));
+    await page.setViewportSize({ width: 390, height: 900 }); l = await look();
+    check("phone: every Balance label has at least 120px", l.every((x) => x.w >= 120), JSON.stringify(l.filter((x) => x.w < 120)));
+    const cut = await page.$$eval("#balance dl.stats dd", (d) => d.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth).map((e) => e.textContent));
+    check("phone: no Balance value is cut off", cut.length === 0, JSON.stringify(cut));
+    await page.click("#t-decide");
+    const f = await page.textContent("#fil-panel");
+    check("filing metrics: one period after Apple Inc.", f.includes("Apple Inc. Latest:") && !f.includes(".."), f.slice(0, 120));
+    check("labels: no page errors", page.errs.length === 0, page.errs.join("; "));
+    await page.context().close();
+  });
+
   await browser.close(); server.close();
   let bad = 0;
   for (const r of results) { if (!r.ok) bad++; console.log((r.ok ? "PASS  " : "FAIL  ") + r.name + (r.ok ? "" : "\n        " + r.detail)); }

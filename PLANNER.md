@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: 9c (#58) is on `main`. All 31 browser suites (1,480 checks) and 3 Python tests pass, and CI runs
+As of 2026-12-23: #59 is on `main`, #60 is open. With both, all 31 browser suites (1,502 checks) and 3 Python tests pass, and CI runs
 them on every PR. Now: the real-data shakedown, step 9e.
 
 ## How the work runs
@@ -119,11 +119,21 @@ them on every PR. Now: the real-data shakedown, step 9e.
 Plan approved by the owner, 2026-12-23. One PR per bug found: a red test, then the fix.
 
 - [x] Look at every tab on screen with 42 holdings, light and dark, at 1280px and 390px. The latest-close note and the ETF
-      splits panel look right. Found: on a phone the Screen tab was far wider than the screen. Fixed, with a check for
-      each tab.
-- [ ] Rehearse a 40-ticker load, a quick refresh, and backup and restore, with real prices and made-up holdings.
+      splits panel look right. Found: on a phone the Screen tab was far wider than the screen. Fixed (#59), with a check
+      for each tab. Also fixed: a second period after "Apple Inc.", and labels squeezed by a long value beside them.
+- [x] Rehearse with 44 tickers, real prices and made-up holdings. A full load took about 8 minutes, and a quick refresh
+      over 4 trading days 64 seconds, with every figure, price row and correlation the same as a full load. Values and
+      weights matched separate sums. A backup restored in a fresh browser kept everything typed, without the price key.
+- [x] Found in the rehearsal: `BRK.B` was not matched with the `BRK-B` in fund holdings and filings, so a breach of the
+      per-stock limit went unreported (#60).
 - [ ] Owner, on the live site: save a backup, get real prices, compare with the broker, restore in a private window, and
       refresh a day or more later.
+
+Left as they are, for the owner to decide:
+
+- [ ] GOOG held directly is not added to the Alphabet inside funds: the holdings file counts both classes under GOOGL, so
+      the per-stock limit can be understated. Do GOOG and GOOGL count as one stock?
+- [ ] Get real prices asks for a sector for `BRK.B`, though the app knows `BRK-B`.
 
 ### Filings without Python: not directly from the browser
 
