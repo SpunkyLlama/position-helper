@@ -196,6 +196,17 @@ async function open(browser, base, holdings, extra, noFil) {
     check("panel: says it is a comparison, not advice, and what it can't see", /never change/i.test(all) && /not advice/i.test(all) && /Blind spot one\./.test(all), all);
     await page.fill("#cash", "100"); await page.dispatchEvent("#cash", "change");
     check("panel: stays open when the portfolio changes", await page.$eval('#lenses details[data-lens="one"]', (x) => x.open), "");
+    // The browser reports an opened or closed section slightly late (the toggle event), so redraw in the same instant.
+    const inst = (id) => page.evaluate((i) => {
+      const d = () => document.querySelector('#lenses details[data-lens="' + i + '"]'), c = document.getElementById("cash"), old = d(), was = old.open;
+      old.querySelector("summary").click(); c.value = String(+c.value + 1); c.dispatchEvent(new Event("change", { bubbles: true }));
+      return { was, now: d().open, redrawn: d() !== old };
+    }, id);
+    const opened = await inst("two");
+    check("panel: a section opened in the same instant as a change stays open", opened.redrawn && !opened.was && opened.now, JSON.stringify(opened));
+    await page.$eval('#lenses details[data-lens="one"]', (x) => { x.open = true; }); await page.waitForTimeout(100);
+    const closed = await inst("one");
+    check("panel: a section closed in the same instant as a change stays closed", closed.redrawn && closed.was && !closed.now, JSON.stringify(closed));
     const flags = await page.evaluate(() => window.PositionHelper.evaluate({ holdings: [], cash: 0, limits: {}, strategy: {} }).flags.length);
     check("lenses add no flags", flags === 0, flags);
 
