@@ -1576,6 +1576,7 @@
   }
 
   /* ============ decide tab: the tree ============ */
+  /* "size" is not in here: addCheck() answers it, because the app knows the limits. */
   var T = {
     start: { q: "What changed since you last decided?", help: "Pick the closest match. If the honest answer is only the price, take the first option.",
       opts: [["Only the price moved", "cash"], ["A thesis metric broke (margin stalls, mix falls, retention drops)", "thesis_broke"], ["A thesis metric confirmed, and the price dropped anyway", "size"],
@@ -1583,7 +1584,6 @@
         ["A scheduled event is coming (earnings, lock-up release)", "event"], ["I need this cash within about 3 years", "needcash"], ["I found a clearly better use of the money", "swap"]] },
     cash: { q: "If you held cash instead of these shares, would you buy at today's price?", help: "Cost basis matters for taxes. It tells you nothing about where the stock goes next.", opts: [["Yes, I would buy", "thesis"], ["No, I would not", "whyno"]] },
     thesis: { q: "Can you state a thesis that could be proven wrong, with 2 or 3 metrics and the level where you would change your mind?", help: "Cost basis never belongs in the thesis.", opts: [["Yes, written down", "size"], ["No, it is a feeling", "L_write"]] },
-    size: { q: "Would buying more keep every balance limit met?", help: "Adding requires the thesis to hold, not just a lower price. The check uses the per-stock and sector limits on the Portfolio tab.", opts: [["Yes, there is room", "L_add"], ["No, a limit would be breached", "L_hold"]] },
     whyno: { q: "Is that because of new information, or because the price moved?", help: "New information means a thesis metric, the valuation, or something in the filings.", opts: [["New information about the business or valuation", "L_exit"], ["Only the price, or the gain or loss I am sitting on", "L_bias"]] },
     thesis_broke: { q: "How long has the metric been broken?", help: "A common rule: a metric stalling for 2 or more quarters.", opts: [["Two or more quarters, or it crossed my kill level", "L_exit"], ["One quarter, inside my tolerance", "L_review"]] },
     valuation: { q: "Is the business still doing what you expected?", help: "The thesis can be right and the stock still overpriced.", opts: [["Yes, the business is fine", "L_trimval"], ["No, the business is slipping too", "L_exit"]] },
@@ -1607,6 +1607,30 @@
   function roomFor(c) {
     var s = c.s, d = c.d, x = throughOf(d.through, s.ticker), stock = Math.max(0, s.maxw * d.base - (x ? x.total * d.base : s.held));
     return s.sector === "Unknown" ? stock : Math.min(stock, Math.max(0, state.limits.maxSector / 100 * d.base - (d.sectors[s.sector] || 0) * d.base));
+  }
+  /* Would buying more keep every balance limit met? Worked out each time it is shown, so it follows the holdings and limits.
+     Returns { leaf, a: the answer, broken: flags, eased: the swing's flag if this buy lowers it, sh: whole shares that fit }.
+     broken is only what this stock counts toward: review points, targets and filing flags are not limits. */
+  function addCheck(c) {
+    var s = c.s;
+    if (!(s.price > 0)) return { leaf: "L_noprice", a: "Can't tell without a price", broken: [], eased: null, sh: 0 };
+    var eased = null, broken = c.d.flags.filter(function (f) {
+      if (f.k === "stock" || f.k === "through" || f.k === "corr" || f.k === "cluster") return flagIsFor(f, s.ticker);
+      return f.k === "sector" ? f.s === s.sector : f.k === "margin" ? f.lvl === "bad" : f.k === "vol";
+    });
+    // A buy that lowers the swing is one way to fix it, so then the swing doesn't count against it.
+    var vol = broken.filter(function (f) { return f.k === "vol"; })[0];
+    if (vol) {
+      var a = applyChanges(state.holdings, state.cash, state.margin, [{ t: s.ticker, side: "buy", shares: 1, row: c.h.idx, funding: "new" }]);
+      var e = a.trades.length ? evaluate({ holdings: a.holdings, cash: a.cash, margin: a.margin, limits: state.limits, strategy: state.strategy, starting: !!state.setup }) : null;
+      if (e && e.pv != null && e.pv < c.d.pv) { eased = vol; broken = broken.filter(function (f) { return f !== vol; }); }
+    }
+    var sh = Math.floor(roomFor(c) / s.price + 1e-9), ok = !broken.length && sh >= 1;
+    return { leaf: ok ? "L_add" : "L_noroom", a: !ok ? "No" : eased ? "No, but buying this lowers the swing" : "Yes", broken: broken, eased: eased, sh: sh };
+  }
+  function roomCaps(c) {
+    var Lm = state.limits, x = throughOf(c.d.through, c.s.ticker);
+    return "(the tighter of the " + Lm.maxStock + "% per-stock limit" + (x ? ", counting your funds " + throughParts(x) + "," : "") + " and the " + Lm.maxSector + "% " + c.s.sector + " sector limit)";
   }
   function taxLoss(s) {
     if (!s.taxable) return "In an IRA or 401k a loss gives no tax deduction, and the wash-sale rule can still apply across accounts.";
@@ -1640,16 +1664,23 @@
       if (s.pl > 0) f.push("Selling a winner early to lock in a good feeling is the disposition effect. Apply the same triggers you would apply to a loser.");
       return f; } },
     L_add: { kind: "add", title: "Add in planned tranches.", text: "You would buy at today's price, the thesis is written, and the limits have room.", facts: function (c) {
-      var s = c.s, d = c.d, Lm = state.limits;
-      var x = throughOf(d.through, s.ticker), room = roomFor(c), sh = s.price ? Math.floor(room / s.price + 1e-9) : 0;
-      var f = ["Room under " + mine() + "limits: " + usd(room) + ", about " + sh + " shares at " + usd2(s.price) + " (the tighter of the " + Lm.maxStock + "% per-stock limit" + (x ? ", counting your funds " + throughParts(x) + "," : "") + " and the " + Lm.maxSector + "% " + s.sector + " sector limit)."];
-      if (sh > 0) f.push("Split it into 3 tranches of about " + Math.max(1, Math.floor(sh / 3)) + " shares, spaced around known events such as earnings or lock-up dates.");
+      var s = c.s, x = addCheck(c), sh = x.sh;
+      var f = ["Room under " + mine() + "limits: " + usd(roomFor(c)) + ", about " + sh + " share" + (sh === 1 ? "" : "s") + " at " + usd2(s.price) + " " + roomCaps(c) + "."];
+      if (x.eased) f.push(x.eased.msg + " Buying this lowers it.");
+      f.push("That room counts the per-stock and sector limits only. Type the shares in Compare plans below to see the rest.");
+      if (sh >= 3) f.push("Split it into 3 tranches of about " + Math.floor(sh / 3) + " share" + (sh < 6 ? "" : "s") + ", spaced around known events such as earnings or lock-up dates.");
       if (s.pl < 0 && s.shares > 0 && sh > 0) {
         var n = Math.min(s.shares, sh), avg = (s.shares * s.cost + n * s.price) / (s.shares + n);
         f.push("Averaging down by " + n + " shares moves your average cost from " + usd2(s.cost) + " to " + usd2(avg) + ", and the gain needed to break even from " + pct(s.breakeven, 0) + " to " + pct(avg / s.price - 1, 0) + ". Dollars at risk rise from " + usd(s.value) + " to " + usd(s.value + n * s.price) + ".");
         f.push("The lower average is a side effect. The thesis is the reason to buy.");
       }
       return f; } },
+    L_noroom: { kind: "hold", title: "Do not add. There is no room.", text: "You may want more of it, but a balance limit leaves no room to buy.", facts: function (c) {
+      var s = c.s, x = addCheck(c), f = x.broken.map(function (b) { return b.msg; });
+      return f.length ? f.concat("A broken limit is a reason to act. Start over and pick \"A balance limit is breached\" to see what to trim.")
+        : ["Room under " + mine() + "limits: " + usd(roomFor(c)) + ", less than one share at " + usd2(s.price) + " " + roomCaps(c) + "."]; } },
+    L_noprice: { kind: "wait", title: "Wait. The app cannot check your limits.", text: "This holding has no price or cost yet, so its weight is unknown.", facts: function () {
+      return ["Get real prices at the top of the page, or type a price for it on the Portfolio tab. Then come back to the tree."]; } },
     L_exit: { kind: "sell", title: "Re-evaluate. Reduce or exit.", text: "New information broke the case, or you would not buy it today for a reason that is not the price.", facts: function (c) {
       return ruleLines(c).concat(["Decide the exit size now, by thesis: all, or down to a smaller weight you would hold."], exitTax(c.s), ["Compare with a hedge: a protective put or a collar keeps the shares but floors the loss. Puts cost more when implied volatility is high."]); } },
     L_review: { kind: "wait", title: "Review at the next filing. Do not act mid-quarter.", text: "One bad quarter inside your stated tolerance is a flag, not a verdict.", facts: function (c) {
@@ -2300,9 +2331,11 @@
   function renderWalk() {
     var c = ctxFor(), el = $("walk"), h = "";
     if (!c) return;
-    if (path.length) h += '<div class="path">' + path.map(function (p) { return '<span class="crumb">' + esc(p.q) + " → <strong>" + esc(p.a) + "</strong></span>"; }).join("") + "</div>";
-    if (L[current]) {
-      var leaf = L[current], tg = KIND_TAG[leaf.kind];
+    var size = current === "size" ? addCheck(c) : null, at = size ? size.leaf : current;
+    var steps = size ? path.concat({ q: "Would buying more keep every balance limit met?", a: size.a + " (checked by the app)" }) : path;
+    if (steps.length) h += '<div class="path">' + steps.map(function (p) { return '<span class="crumb">' + esc(p.q) + " → <strong>" + esc(p.a) + "</strong></span>"; }).join("") + "</div>";
+    if (L[at]) {
+      var leaf = L[at], tg = KIND_TAG[leaf.kind];
       h += '<div class="verdict"><span class="tag ' + tg[1] + '">' + tg[0] + "</span><h2>" + esc(leaf.title) + "</h2><p>" + esc(leaf.text) + "</p><ul>" + leaf.facts(c).map(function (f) { return "<li>" + esc(f) + "</li>"; }).join("") + "</ul>" +
         '<form class="log-form" id="log-form"><label for="because" class="eyebrow">I am doing this because ___ changed</label><input type="text" id="because" placeholder="e.g. gross margin fell for a second quarter" autocomplete="off">' +
         '<label for="conf" class="eyebrow">Confidence that this is right: <span id="conf-out">70</span>%</label><input type="range" id="conf" min="50" max="95" step="5" value="70">' +
@@ -2332,7 +2365,7 @@
       var why = because.value.trim();
       if (!why) { $("because-warn").textContent = "Write one sentence before logging."; return; }
       if (priceOnly(why)) { $("because-warn").textContent = "That reads as price only. Wait, or name what else changed."; return; }
-      var list = loadJournal(); list.unshift({ d: new Date().toISOString().slice(0, 10), t: c.s.ticker, a: L[current].title.replace(/\.$/, ""), p: c.s.price, w: why, c: +conf.value });
+      var list = loadJournal(); list.unshift({ d: new Date().toISOString().slice(0, 10), t: c.s.ticker, a: L[at].title.replace(/\.$/, ""), p: c.s.price, w: why, c: +conf.value });
       saveJournal(list); $("because-warn").textContent = "Logged. See the Journal tab.";
     });
   }
