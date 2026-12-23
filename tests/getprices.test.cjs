@@ -7,6 +7,8 @@
      Stop, a lost connection or a bad key change nothing, and what was fetched is not fetched again next time.
      Prices from the user's own fetch_data.py file are replaced only after a second click.
      A ticker that fails is named. If it had real prices before, they stay, marked with their date.
+     Quick refresh: when that takes fewer calls, only the days since the last load are fetched, and the result is the same
+       as a full load. The panel says so first. It never starts from the user's own Python file.
      Sectors and fund ticks typed here are part of state.prices, so backups hold them. The key never is: it is not in the
        saved state, a backup, an address or the page text, and only tickers and dates go to the provider. */
 const { chromium } = require("playwright");
@@ -38,8 +40,12 @@ const SECRET = "sk_TESTKEY_9f8e7d", PKEY = "position-helper-key-massive";
 const TWO = [H("AAPL", 777, 150), H("ZZZQ", 333, 20)];     // ZZZQ is in no list the app knows
 const DAY = "2026-12-22";
 
-/* The pretend provider: weekday bars from a repeatable walk, NOPE unknown, one dividend for AAPL. */
-function bars(t, from, to) {
+/* The pretend provider: weekday bars from a repeatable walk, the same whatever dates are asked for, NOPE unknown, one
+   dividend for AAPL, and a 2-for-1 split of KO on 2026-12-23. */
+const BOOK = ["AAPL", "MSFT", "XOM", "JNJ", "KO", "SPY", "ZZZQ"];
+const bars = (t, from, to, today) => walk(t, "2025-01-01", to).filter((b) => new Date(b.t).toISOString().slice(0, 10) >= from)
+  .map((b) => t === "KO" && today >= "2026-12-23" && new Date(b.t).toISOString().slice(0, 10) < "2026-12-23" ? Object.assign(b, { c: b.c / 2 }) : b);
+function walk(t, from, to) {
   let s = 7; for (const c of t) s = (s * 31 + c.charCodeAt(0)) % 2147483647;
   const out = [], d = new Date(from + "T05:00:00Z"); let p = 50 + s % 200;
   while (d.toISOString().slice(0, 10) <= to) {
@@ -51,14 +57,17 @@ function bars(t, from, to) {
 async function provider(page, o) {
   const x = page.api = Object.assign({ calls: [], mode: {}, hold: null }, o);
   await page.route("https://api.massive.com/**", async (route) => {
-    const url = route.request().url(), m = /\/ticker\/([^/]+)\/range\/1\/day\/([\d-]+)\/([\d-]+)/.exec(url), t = m ? decodeURIComponent(m[1]) : "dividends";
+    const url = route.request().url(), m = /\/ticker\/([^/]+)\/range\/1\/day\/([\d-]+)\/([\d-]+)/.exec(url), g = /grouped\/locale\/us\/market\/stocks\/([\d-]+)/.exec(url), t = m ? decodeURIComponent(m[1]) : g ? g[1] : /splits/.test(url) ? "splits" : "dividends";
+    const today = await page.evaluate(() => new Date().toISOString().slice(0, 10)).catch(() => "");
     x.calls.push({ url, t, auth: route.request().headers().authorization, body: route.request().postData() });
     if (x.hold && t === x.hold) await x.wait;
     const how = x.mode[t] || x.mode.all, send = (status, body) => route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) }).catch(() => {});
     if (how === "down") return route.abort("internetdisconnected").catch(() => {});
     if (how) return send(how, { status: "ERROR", error: "no" });
+    if (g) return send(200, { results: BOOK.flatMap((k) => bars(k, g[1], g[1], today).map((b) => Object.assign(b, { T: k }))) });
+    if (t === "splits") return send(200, { results: today >= "2026-12-23" && /\bKO\b/.test(url) && url.split("execution_date.gt=")[1].slice(0, 10) < "2026-12-23" ? [{ ticker: "KO", execution_date: "2026-12-23", split_from: 1, split_to: 2 }] : [] });
     if (!m) return send(200, { results: [{ ticker: "AAPL", ex_dividend_date: "2026-11-09", cash_amount: 0.26, split_adjusted_cash_amount: 0.26, currency: "USD" }] });
-    return send(200, t === "NOPE" ? { resultsCount: 0 } : { results: bars(t, m[2], m[3]) });
+    return send(200, t === "NOPE" ? { resultsCount: 0 } : { results: bars(t, m[2], m[3], today) });
   });
 }
 async function section(name, fn) {
@@ -209,6 +218,41 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     eq("and still price the holding", await page.evaluate(() => /no price data/i.test(document.getElementById("balance").innerText)), false);
     eq("at the same price", (await value(page, 1)).split("|").slice(1), had.split("|").slice(1));
     await done("older prices", page);
+  });
+
+  await section("quick refresh", async () => {
+    const SIX = ["AAPL", "MSFT", "XOM", "JNJ", "ZZZQ"].map((t) => H(t, 10, 50));
+    const kept = (page) => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open("position-helper", 1); r.onsuccess = () => { const g = r.result.transaction("kv").objectStore("kv").get("bundle"); g.onsuccess = () => { const b = g.result; r.result.close(); delete b.generated; ok(b); }; }; }));
+    const at = async (page, day) => { await page.clock.setSystemTime(new Date(day + "T15:00:00Z")); await page.reload(); await fast(page); page.api.calls.length = 0; };
+    const kinds = (page) => page.api.calls.map((c) => c.t);
+    const full = async (day, holdings) => { const p = await open(st(holdings)); await at(p, day); await go(p, SECRET); const b = await kept(p); await p.context().close(); return b; };
+    const page = await open(st(SIX)); await go(page, SECRET);
+    await at(page, "2026-12-24"); await panel(page); await page.waitForFunction(() => /2026-12-22/.test(document.getElementById("pp-body").textContent)).catch(() => {});
+    like("the panel says only new days are fetched", await page.innerText("#pp-body"), /since 2026-12-22.*few seconds/is);
+    await go(page);
+    eq("four calls, none per ticker", kinds(page), ["dividends", "splits", "2026-12-22", "2026-12-23"]);
+    like("the badge moves on", await badge(page), /Prices as of 2026-12-23/); eq("the result is what a full load gives", await kept(page), await full("2026-12-24", SIX));
+    check("no shares or key in an address", page.api.calls.every((c) => c.url.indexOf(SECRET) < 0 && !c.body && c.auth === "Bearer " + SECRET), page.api.calls.map((c) => c.url).join());
+
+    await at(page, "2026-12-29"); const before = await badge(page);
+    let release; page.api.wait = new Promise((r) => { release = r; }); page.api.hold = "2026-12-25";
+    await panel(page); await page.waitForTimeout(100); await page.click("#pp-go"); await page.waitForFunction(() => /2 of 4/.test(document.getElementById("pp-prog").textContent));
+    await page.click("#pp-stop"); release(); page.api.hold = null; await ended(page);
+    eq("Stop changes nothing", await badge(page), before); like("and says the days it got are kept", await msg(page), /2 days .*kept/);
+    await at(page, "2026-12-29"); await go(page);
+    eq("the next try starts from there", kinds(page), ["dividends", "splits", "2026-12-25", "2026-12-28"]); eq("and still matches a full load", await kept(page), await full("2026-12-29", SIX));
+
+    await setFile(page, "#data-file", "market-data.json", pyFile()); await page.waitForFunction(() => /2026-12-21/.test(document.getElementById("data-badge").textContent));
+    await at(page, "2026-12-30"); await panel(page); await page.click("#pp-go"); await page.waitForTimeout(100); await page.click("#pp-go"); await ended(page);
+    eq("after a Python file, none of its prices are mixed in", await kept(page), await full("2026-12-30", SIX));
+    await at(page, "2026-12-31"); page.api.mode = { "2026-12-30": 500 }; await go(page); page.api.mode = {}; await at(page, "2026-12-31"); await go(page);
+    eq("a day that fails partway means a full load, kept as finished", kinds(page), ["dividends"]); eq("with the same result", await kept(page), await full("2026-12-31", SIX));
+    await done("quick refresh", page);
+
+    const KO = SIX.concat(H("KO", 10, 50)), sp = await open(st(KO)); await at(sp, "2026-12-22"); await go(sp, SECRET); await at(sp, "2026-12-24"); await go(sp);
+    eq("a ticker that split is the only one fetched in full", kinds(sp), ["dividends", "splits", "2026-12-21", "2026-12-22", "2026-12-23", "KO"]);
+    eq("and the split leaves no jump", await kept(sp), await full("2026-12-24", KO));
+    await done("split", sp);
   });
 
   await section("your own Python file", async () => {
