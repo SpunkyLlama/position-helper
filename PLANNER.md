@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #61 are on `main`. With GOOG and GOOGL counted as one stock, all 32 browser suites (1,546 checks) and 3
+As of 2026-12-23: #59 to #61 are on `main`. With #62 and the class-share sectors, all 32 browser suites (1,556 checks) and 3
 Python tests pass, and CI runs them on every PR. Now: the real-data shakedown, step 9e.
 
 ## How the work runs
@@ -134,10 +134,7 @@ Decided by the owner, 2026-12-23: **GOOG and GOOGL count as one stock.**
 - [x] Limits (with and without funds), targets, pairs, clusters, effective N, Decide, Test changes, both what-ifs and the
       Screen list see one Alphabet. Prices, volatility, missing data, cost, tax and trades stay per ticker. Only this pair:
       add others to `SAME_STOCK` in `docs/app.js` if the owner asks.
-
-Left as it is, for the owner to decide:
-
-- [ ] Get real prices asks for a sector for `BRK.B`, though the app knows `BRK-B`.
+- [x] Get real prices fills in the sector for `BRK.B` from `BRK-B`, and for GOOG from GOOGL. A sector typed earlier wins.
 
 ### Filings without Python: not directly from the browser
 

@@ -182,6 +182,32 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     await done("sectors and funds", page);
   });
 
+  // The app's list has BRK-B and GOOGL. BRK.B is the same share, and GOOG the same company; BRK.A is neither.
+  await section("sectors of class shares", async () => {
+    // The list of names loads just after the panel opens; then every box offers its sectors.
+    const asks = async (page) => { await page.waitForFunction(() => document.querySelectorAll("#pp-s-0 option").length > 5); return page.$$eval("#prices-panel .pp-sec", (l) => l.map((e) => e.getAttribute("data-t") + ":" + e.value)); };
+    const rows = (page) => page.evaluate(() => { const S = JSON.parse(localStorage.getItem("position-helper-v2")); return PositionHelper.evaluate({ holdings: S.holdings, cash: 0, limits: S.limits, strategy: S.strategy, margin: S.margin }).rows.map((r) => r.t + ":" + r.sector); });
+    const held = ["BRK.B", "GOOG", "BRK.A", "ZZZQ"].map((t) => H(t, 10, 150));
+    let page = await open(st(held));
+    await panel(page);
+    eq("only tickers the app can't place are asked about", await asks(page), ["BRK.A:", "ZZZQ:"]);
+    await go(page, SECRET);
+    const want = ["BRK.B:Financials", "GOOG:Communication", "BRK.A:Unknown", "ZZZQ:Unknown"];
+    eq("BRK.B and GOOG get their sectors, BRK.A stays Unknown", await rows(page), want);
+    like("the sector counts in the Balance check", await page.innerText("#balance"), /Financials/);
+    await reload(page); eq("after a reload too", await rows(page), want);
+    eq("nothing is saved as if you had typed it", ((await saved(page)).prices || { sectors: {} }).sectors, {});
+    await done("sectors of class shares", page);
+
+    page = await open(st(held, { prices: { sectors: { "BRK.B": "Energy" }, funds: {}, extra: [] } }));
+    await panel(page);
+    eq("a sector you typed earlier is still shown", await asks(page), ["BRK.B:Energy", "BRK.A:", "ZZZQ:"]);
+    await go(page, SECRET); eq("and still wins", (await rows(page))[0], "BRK.B:Energy");
+    await page.selectOption('.pp-sec[data-t="BRK.B"]', ""); await go(page);
+    eq("clearing it brings back the app's own", (await rows(page))[0], "BRK.B:Financials");
+    await done("typed class share sector", page);
+  });
+
   await section("stop and carry on", async () => {
     const page = await open(st(TWO)), before = await badge(page);
     let release; page.api.wait = new Promise((r) => { release = r; }); page.api.hold = "ZZZQ";

@@ -400,11 +400,18 @@
   var pr = { open: false, run: null, armed: false, have: {}, old: null, known: {} };   // run: { stop } while loading
   function heldTickers() { var seen = {}; state.holdings.forEach(function (h) { var t = String(h.t || "").trim().toUpperCase(); if (t) seen[t] = 1; }); return Object.keys(seen); }
   function wantTickers() { var seen = {}; heldTickers().concat("SPY", state.prices ? state.prices.extra : []).forEach(function (t) { seen[t] = 1; }); return Object.keys(seen); }
-  /* { sector, name } for a ticker the app already has a sector for: from the prices loaded now, else from the demo list. */
+  /* { sector, name } for a ticker the app already has a sector for: from the prices loaded now, else from the demo list.
+     BRK.B takes BRK-B's, and GOOG takes GOOGL's, unless one was typed for it. */
   function knownTicker(t) {
-    var own = function (o) { return o && Object.prototype.hasOwnProperty.call(o, t) ? o[t] : null; }, d = DATA && own(DATA.tickers), k = own(pr.known);
-    var s = d && (fromPanel() ? d.known : d.sector !== "Unknown" ? d.sector : null);
-    return { sector: s || (k ? k.sector : null), name: (d && d.name) || (k ? k.name : "") };
+    var T = DATA ? DATA.tickers : {}, own = function (o, k) { return o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null; };
+    var at = function (k) {
+      var d = own(T, k), n = own(pr.known, k), s = d && (fromPanel() ? d.known : d.sector !== "Unknown" ? d.sector : null);
+      return { sector: s || (n ? n.sector : null), name: (d && d.name) || (n ? n.name : "") };
+    };
+    var x = at(t);
+    if (x.sector || own(state.prices && state.prices.sectors, t)) return x;
+    var y = Object.keys(pr.known).concat(Object.keys(T)).filter(function (k) { return sameStock(k, t); }).map(at).filter(function (v) { return v.sector; })[0];
+    return y ? { sector: y.sector, name: x.name || y.name } : x;
   }
   function takes(sec) { return sec < 20 ? "a few seconds" : sec < 70 ? "about a minute" : "about " + Math.round(sec / 60) + " minutes"; }
   function pricesMsg(m, bad) { var el = $("pp-msg"); el.textContent = m; el.className = bad ? "warn-line" : "small-note"; }
