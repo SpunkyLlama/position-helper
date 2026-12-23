@@ -172,6 +172,7 @@ class Offline(unittest.TestCase):
         self.assertEqual(spy["asOf"], "2026-09-30")
         self.assertAlmostEqual(spy["holdings"]["NVDA"], 8.380082966176)
         self.assertIn("QTUM", data["skipped"])
+        self.assertEqual(data["canMatch"], sorted(set(fe.read_isin_map().values())), "the app needs to know which tickers the file could recognise")
         self.assertNotIn("(removed)", json.dumps(data), "the bundle should carry holdings only, not filing signatures")
 
 

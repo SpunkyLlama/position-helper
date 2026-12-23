@@ -102,8 +102,8 @@ const tcRow = (page, k) => page.$$eval("#tc-table tr[data-k]", (rs, key) => { co
     check("largest total first: NVDA, then AAPL", e.through && e.through.map((y) => y.t).join() === "NVDA,AAPL", JSON.stringify(e.through));
     const f = flagsOf(e, "NVDA");
     check("one flag, k through, red, exact text", f.length === 1 && f[0].k === "through" && f[0].lvl === "bad" && f[0].msg === FLAG, JSON.stringify(f));
-    const rest = (r) => { const c = Object.assign({}, r); delete c.through; c.flags = r.flags.filter((y) => y.k !== "through"); return JSON.stringify(c); };
-    check("sectors (typed split), volatility, effective N, margin and other flags: identical with and without the file", rest(e) === rest(before), "");
+    const rest = (r) => { const c = Object.assign({}, r); delete c.through; c.flags = r.flags.filter((y) => y.k !== "through" && !(y.k === "stock" && y.t === "SPY")); return JSON.stringify(c); };
+    check("sectors (typed split), volatility, effective N, margin and other flags: identical with and without the file (SPY's own per-stock flag aside: see broad.test.cjs)", rest(e) === rest(before), "");
     check("the comparison above has real numbers in it", before.sectors.Technology > 0.2 && before.effN > 1 && before.pv > 0, JSON.stringify([before.sectors, before.effN, before.pv]));
 
     check("exactly at the limit: no flag", flagsOf(await ev(page, EXAMPLE, 13), "NVDA").length === 0, "");
@@ -183,7 +183,7 @@ const tcRow = (page, k) => page.$$eval("#tc-table tr[data-k]", (rs, key) => { co
     const r = await tcRow(page, "through");
     check("buying SPY: NVDA 9.6% to 13.6%, worse", r && r[0].includes("NVDA 9.6%") && r[1].includes("NVDA 13.6%") && r[2] === "worse", JSON.stringify(r));
     const l = await tcRow(page, "limits");
-    check("buying SPY: NVDA joins the limits you're over", l && l[0] === "1: SPY" && l[1] === "2: SPY, NVDA" && l[2] === "worse", JSON.stringify(l));
+    check("buying SPY: NVDA joins the limits you're over", l && l[0] === "none" && l[1] === "1: NVDA" && l[2] === "worse", JSON.stringify(l));
     await change("NVDA", 1000);
     const n = await tcRow(page, "through:NVDA");
     check("buying NVDA: its own combined row, 9.6% to 10.6%, worse", n && n[0] === "9.6%" && n[1] === "10.6%" && n[2] === "worse", JSON.stringify(n));

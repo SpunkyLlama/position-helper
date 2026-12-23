@@ -67,6 +67,8 @@ For each stock it rebuilds discrete quarters from 10-Q and 10-K data (cash-flow 
 SEC_USER_AGENT="Your Name you@example.com" python scripts/fetch_etf_holdings.py
 ```
 
+- **Broad funds.** A fund in the "Broad Index" sector (SPY, on the sample watchlist) skips the per-stock limit once this file is loaded and shows it holds mostly stocks: the stocks inside it are checked against that limit instead, everywhere in the app. Without the file, and for every other fund, the limit applies to the fund itself. The sector limit still applies, so type the fund's sector split to count its money in the right sectors.
+- **What it can't see.** If you hold a stock the script can't match, the app names it, because a fund may hold it too.
 - **Matching.** N-PORT lists no tickers, so holdings are matched through `etf_isins.csv` (ticker, ISIN, name; one row per share class, so GOOGL has two). When you add a stock to the watchlist, add its ISIN there too, or the stock counts as other.
 - **Lag.** Funds file quarterly, about 60 days after the quarter ends, so the holdings can be three to five months old. Each fund carries its as-of date.
 - **Not every fund files N-PORT.** GLD is a grantor trust that holds gold, not a 1940 Act fund, so it has no N-PORT filing and is left out.
@@ -118,7 +120,7 @@ Hold, trim, add and exit for one holding, side by side, using the same calculati
 - **Paying for the add:** new money, cash, selling the rest pro rata, or margin (not offered for an IRA holding).
 - **A stock in two accounts:** trades use the account you picked; weights, limits and outcomes count both.
 - **Horizon and assumed return** are the What if sliders. "Show every measure" adds the rest of the Test changes rows.
-- **Not included:** the tax you would owe, trading costs, and tax on the holdings a pro rata add sells. The room for an add to a *fund* counts the fund's own weight and sector tag, not the stocks inside it; the rows below do count them.
+- **Not included:** the tax you would owe, trading costs, and tax on the holdings a pro rata add sells. The room for an add to a *fund* counts the fund's own weight and sector tag, not the stocks inside it; the rows below do count them. A broad fund is the exception: its room ends where a stock inside it, or a sector in its split, reaches your limit.
 
 ## How the What if panel works
 

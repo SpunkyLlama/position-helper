@@ -4,7 +4,7 @@
 For each fund on the watchlist, finds its latest public NPORT-P filing on SEC EDGAR, reads every holding, and
 matches holdings to watchlist tickers through etf_isins.csv. N-PORT lists no tickers, and ISIN is the only
 identifier on every holding: CUSIP is 000000000 for companies registered outside the US, LEI is missing for some,
-and names mislead. Unmatched stocks are grouped as other; cash pools, bonds and derivatives as non-stock. Writes
+and names mislead. Unmatched stocks are grouped as other (canMatch lists the tickers that can be matched); cash pools, bonds and derivatives as non-stock. Writes
 out/etf-holdings.json for the app.
 
 N-PORT data is public but lags: a quarter's filing appears about 60 days after the quarter ends, and the bundle
@@ -257,7 +257,7 @@ def main():
         print("%-6s skipped: %s" % (t, why))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                               "source": "SEC Form N-PORT", "funds": funds, "skipped": skipped}, indent=1))
+                               "source": "SEC Form N-PORT", "canMatch": sorted(set(isin_map.values())), "funds": funds, "skipped": skipped}, indent=1))
     print("%d funds, %d skipped -> %s" % (len(funds), len(skipped), out))
 
 
