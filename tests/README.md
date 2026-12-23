@@ -175,6 +175,14 @@ node tests/import.test.cjs
 
 An import updates holdings and never wipes what the file doesn't have. The suite checks what is matched, changed, added, kept and skipped, lots and accounts it can't tell apart, a broker-style file, and that nothing is saved before Apply and Undo restores it exactly. The broker files are made up from common header names, not copied from a real broker.
 
+## Backup and restore
+
+```
+node tests/backup.test.cjs
+```
+
+A backup carries everything you typed to another browser. The suite checks a full round trip, that nothing is saved before Restore, that Undo puts back holdings, settings and journal, that damaged, foreign and newer files are refused, and that nothing in a file can run as code.
+
 ## One stock in two accounts
 
 ```

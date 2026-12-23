@@ -55,8 +55,12 @@
             <button class="btn ghost small" id="export-csv" type="button">Export CSV</button>
             <label class="btn ghost small filebtn" for="import-file">Import CSV</label>
             <input id="import-file" type="file" accept=".csv,text/csv" hidden>
+            <button class="btn ghost small" id="save-backup" type="button">Save backup</button>
+            <label class="btn ghost small filebtn" for="restore-file">Restore backup</label>
+            <input id="restore-file" type="file" accept=".json,application/json" hidden>
           </div>
           <div id="import-box" aria-live="polite"></div>
+          <p class="small-note" style="margin-bottom:8px">A backup holds everything you typed here, including kill rules, targets, fund splits, limits and the journal, but not market data. It lists your real positions and is not encrypted: keep it private, and never commit it to the repo.</p>
           <p class="small-note">Tickers need prices in your market-data bundle, which comes from <code>watchlist.csv</code> on your machine. The bundle never leaves it, so your watchlist file can include your real tickers without publishing them if you keep it uncommitted. CSV columns: ticker, shares, cost, acquired (YYYY-MM-DD), account (taxable or ira), price_override, role (core, growth, income, diversifier or speculative), target_min and target_max (percent). Import also reads a broker's positions file. It updates what the file has and keeps the rest, and shows you every change before saving.</p>
         </div>
       </div>

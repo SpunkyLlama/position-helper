@@ -20,7 +20,7 @@ Learning tool, not financial advice.
 
 ## Privacy and data licensing
 
-- Your shares, cost basis, limits and journal live in your browser's storage and are never sent anywhere. Use Export and Import CSV to move them between devices. The CSV carries each holding's role and target range, but not the sector targets or the horizon: set those again on the other device.
+- Your shares, cost basis, limits and journal live in your browser's storage and are never sent anywhere. Use Save backup and Restore backup to move all of it to another browser or computer. The holdings CSV is a plain table for Excel or Power Query: it carries each holding's role and target range, but not kill rules, sector targets, fund splits, limits or the journal.
 - Prices come from [yfinance](https://pypi.org/project/yfinance/), which is unofficial and says Yahoo's data is for personal use only. So the script runs on **your** machine and writes `out/market-data.json`, which is git-ignored. Never commit or publish it. The repo ships only a synthetic demo bundle.
 
 ## Use it
@@ -75,6 +75,15 @@ Import CSV updates your holdings from a file. It reads this app's own export and
 - **Left out, with the reason:** cash and money market funds, totals, options and short positions.
 - **Undo import** puts your holdings back until you reload or import again.
 - An empty portfolio imports this app's own CSV straight away.
+
+## Backup and restore (Portfolio tab)
+
+Clearing your browser's data deletes everything you typed, so save a backup now and then.
+
+- **Save backup** downloads one file, `position-helper-backup-YYYY-MM-DD.json`: holdings, kill rules, targets, fund splits, cash, margin, limits, hidden tickers and the journal. Prices, filings and fund holdings are not in it; load those on each computer.
+- **Restore backup** shows the file beside what this browser has. Nothing changes until you press Restore. It replaces everything and merges nothing.
+- **Undo restore** puts everything back until you reload the page, or import or restore again.
+- **Keep the file private.** It lists your real positions and is not encrypted. `.gitignore` skips files with that name, so don't rename one inside the repo.
 
 ## Compare plans (Decide tab)
 

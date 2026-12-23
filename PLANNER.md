@@ -41,7 +41,7 @@ only this file), and CI runs them on every PR.
 | **3d** | **N-PORT look-through:** `scripts/fetch_etf_holdings.py`, overlap view, per-stock limit on the combined figure | G1 | high | 3c | Done: #43, #44 |
 | 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | Done: #48, #49; owner may still edit the rules |
 | 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | Done: #50 |
-| 6 | CSV import that updates holdings without wiping roles, targets and kill rules; broker files; then a backup file | G4 | medium | 2b | Import built; backup file next |
+| 6 | CSV import that updates holdings without wiping roles, targets and kill rules; broker files; then a backup file | G4 | medium | 2b | Done: #51, #52, backup file; a real broker file is untried |
 | 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | To do |
 | 9 | Browser API key route for price data | G4 | high | 8 | Later: needed for long-term use by others |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
@@ -90,7 +90,8 @@ only this file), and CI runs them on every PR.
 - [x] Red tests: `tests/import.test.cjs`. An import never wipes what the file doesn't have.
 - [x] `planImport()` and a preview: changed, new, not in the file, unclear, skipped. Apply, then Undo.
 - [ ] Try it on a real broker file. The recognised header names (`IM_COLS` in `docs/app.js`) are guesses until then.
-- [ ] Save and Restore backup: one file with holdings, kill rules, targets, splits, limits, cash, margin and journal.
+- [x] Save and Restore backup: one file with holdings, kill rules, targets, splits, limits, cash, margin and journal
+      (`readBackup()`, `tests/backup.test.cjs`). Restore replaces; it doesn't merge.
 
 ### Open questions and loose ends
 

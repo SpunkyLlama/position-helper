@@ -261,7 +261,8 @@
         return "<tr><td>" + esc(r.label) + '</td><td class="num">' + d.n + '</td><td class="num">' + f(d.min) + (d.minL ? '<div class="sub">' + esc(d.minL) + "</div>" : "") + '</td><td class="num">' + f(d.med) + '</td><td class="num">' + f(d.mean) + '</td><td class="num">' + f(d.max) + (d.maxL ? '<div class="sub">' + esc(d.maxL) + "</div>" : "") + '</td><td class="num">' + cell(d.sd, f) + "</td></tr>";
       }).join("") + "</tbody></table></div>" + '<p class="small-note" style="margin-top:8px">' + note + " Std dev is the sample standard deviation (n \u2212 1). With few positions, treat these as a description of what you hold, not as a distribution.</p>";
   }
-  function toast(m) { var t = $("toast"); t.textContent = m; setTimeout(function () { t.textContent = ""; }, 2500); }
+  var toastTimer = null;
+  function toast(m) { var t = $("toast"); t.textContent = m; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.textContent = ""; }, Math.max(2500, m.length * 60)); }
   function daysSince(iso) { if (!iso) return null; var d = Date.parse(iso); return isFinite(d) ? Math.max(0, Math.floor((Date.now() - d) / 86400000)) : null; }
 
   /* ============ data loading ============ */
@@ -322,7 +323,8 @@
       } else if (validEtf(b)) {
         var nf = Object.keys(b.funds).length;
         ETF = b; storeEtf(b); renderBadge(); renderAll(); toast("Loaded holdings for " + nf + " fund" + (nf === 1 ? "" : "s") + ".");
-      } else toast("Not a bundle from fetch_data.py, fetch_filings.py or fetch_etf_holdings.py.");
+      } else if (isBackup(b)) toast("This is a backup, not market data. Use Restore backup on the Portfolio tab.");
+      else toast("Not a bundle from fetch_data.py, fetch_filings.py or fetch_etf_holdings.py.");
     };
     fr.readAsText(file);
   }
@@ -2129,12 +2131,12 @@
 
   /* ============ journal ============ */
   function loadJournal() { try { var v = JSON.parse(lsGet(JKEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
-  function saveJournal(l) { lsSet(JKEY, JSON.stringify(l)); }
+  function saveJournal(l) { lsSet(JKEY, JSON.stringify(l)); if (rs) renderImport(); }
   function renderJournal() {
     var list = loadJournal(), t = $("journal");
     if (!list.length) { t.innerHTML = '<tbody><tr><td class="empty">No entries yet. Walk the tree to an action, finish the sentence, and log it.</td></tr></tbody>'; return; }
     t.innerHTML = '<thead><tr><th>Date</th><th>Ticker</th><th>Action</th><th class="num">Price</th><th>Because</th><th class="num">Conf.</th><th></th></tr></thead><tbody>' +
-      list.map(function (r, i) { return "<tr><td>" + esc(r.d) + "</td><td>" + esc(r.t) + "</td><td>" + esc(r.a) + '</td><td class="num">' + usd2(+r.p || 0) + "</td><td>" + esc(r.w) + '</td><td class="num">' + r.c + '%</td><td><button class="btn ghost small" type="button" data-jdel="' + i + '" aria-label="Delete entry">×</button></td></tr>'; }).join("") + "</tbody>";
+      list.map(function (r, i) { return "<tr><td>" + esc(r.d) + "</td><td>" + esc(r.t) + "</td><td>" + esc(r.a) + '</td><td class="num">' + usd2(+r.p || 0) + "</td><td>" + esc(r.w) + '</td><td class="num">' + esc(r.c) + '%</td><td><button class="btn ghost small" type="button" data-jdel="' + i + '" aria-label="Delete entry">×</button></td></tr>'; }).join("") + "</tbody>";
     Array.prototype.forEach.call(t.querySelectorAll("[data-jdel]"), function (b) { b.addEventListener("click", function () { var l = loadJournal(); l.splice(+b.getAttribute("data-jdel"), 1); saveJournal(l); renderJournal(); }); });
   }
   function copyText(csv, okMsg) {
@@ -2147,10 +2149,11 @@
   function exportCSV() {
     var blank = function (v) { return v == null ? "" : v; };
     var csv = "ticker,shares,cost,acquired,account,price_override,role,target_min,target_max\n" + state.holdings.map(function (h) { return [q(h.t), h.sh || 0, +h.cost > 0 ? h.cost : "", h.acq || "", h.acct || "taxable", h.ovr || "", roleOf(h.role) || "", blank(h.tgtLo), blank(h.tgtHi)].join(","); }).join("\n") + "\n";
-    try {
-      var url = URL.createObjectURL(new Blob([csv], { type: "text/csv" })), a = document.createElement("a");
-      a.href = url; a.download = "holdings.csv"; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    } catch (e) { copyText(csv, "Copied holdings CSV."); }
+    try { download(csv, "text/csv", "holdings.csv"); } catch (e) { copyText(csv, "Copied holdings CSV."); }
+  }
+  function download(text, type, name) {
+    var url = URL.createObjectURL(new Blob([text], { type: type })), a = document.createElement("a");
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
   /* Import. planImport() decides everything and changes nothing; the preview shows it; applyImport() saves it.
      Columns: [field, label, header names it goes by]. A header matches when its letters and digits are the same, so
@@ -2298,13 +2301,14 @@
     plan.add.forEach(function (a) { if (!off[a.line]) out.push([null, Object.assign({}, a.h)]); });
     return out;
   }
-  var im = null, imUndo = null;   // the open preview, and what Undo restores
+  var im = null, imUndo = null;   // the open import preview, and what Undo import puts back
+  var rs = null, rsUndo = null;   // the same for a backup: at most one of the two previews is open
   function importCSV(file) {
     var fr = new FileReader();
     fr.onload = function () {
       var text = String(fr.result), p = planImport(state.holdings, text);
       if (p.error) { toast(p.error); return; }
-      im = { name: file.name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = null;
+      im = { name: file.name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = rs = rsUndo = null;
       if (!state.holdings.length && p.own && !p.skipped.length && p.add.length) {
         state.holdings = mergeImport([], p).map(function (x) { return x[1]; }); im = null; renderImport(); saveState(); renderAll();
         toast("Imported " + p.add.length + " holdings." + (p.badRole ? " " + p.badRole + (p.badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (p.badRole === 1 ? "it was" : "they were") + " left blank." : ""));
@@ -2332,6 +2336,7 @@
   }
   function renderImport() {
     var el = $("import-box");
+    if (rs || rsUndo) { renderRestore(el); return; }
     if (!im) {
       el.innerHTML = !imUndo ? "" : '<div class="im-done"><p class="small-note">' + esc(imUndo.armed ? "You've edited your holdings since this import. Undo drops those edits too." : "Imported " + imUndo.name + ".") + '</p><button class="btn ghost small" id="im-undo" type="button">' + (imUndo.armed ? "Undo anyway" : "Undo import") + "</button></div>";
       return;
@@ -2393,7 +2398,112 @@
     el.addEventListener("click", function (e) {
       var id = e.target.id;
       if (id === "im-apply") applyImport(); else if (id === "im-cancel") { im = null; renderImport(); } else if (id === "im-undo") undoImport();
+      else if (id === "rs-apply") applyRestore(); else if (id === "rs-cancel") { rs = null; renderImport(); } else if (id === "rs-undo") undoRestore(); else if (id === "rs-save") saveBackup();
     });
+  }
+  /* Backup: everything you typed, in one file. Prices, filings and fund holdings are not in it.
+     readBackup() decides everything and changes nothing. A file is read more strictly than this browser's own saved
+     data, because it could have been edited: only known fields are kept, each checked, and the rest is counted. */
+  var BK_VERSION = 1;
+  function localDay(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function count(n, one, many) { return n + " " + (n === 1 ? one : many || one + "s"); }
+  function makeBackup() { return JSON.parse(JSON.stringify({ app: "position-helper", kind: "backup", version: BK_VERSION, saved: new Date().toISOString(), state: state, journal: loadJournal() })); }
+  function saveBackup() {
+    var name = "position-helper-backup-" + localDay(new Date()) + ".json";
+    try { download(JSON.stringify(makeBackup(), null, 1), "application/json", name); toast("Saved " + name + ". Keep it private."); } catch (e) { toast("The browser blocked the download."); }
+  }
+  function isBackup(b) { return !!b && b.app === "position-helper" && b.kind === "backup"; }
+  function readBackup(text) {
+    var b, bad = function (m) { return { error: m }; }, dropped = 0;
+    try { b = JSON.parse(String(text)); } catch (e) { return bad("This file could not be read as a backup, so nothing changed. It may be damaged. For a CSV, use Import CSV."); }
+    if (validBundle(b) || validFilings(b) || validEtf(b)) return bad("This is a market data file. Use Load market data at the top of the page.");
+    if (!isBackup(b)) return bad("This is not a position-helper backup, so nothing changed.");
+    if (b.version > BK_VERSION) return bad("This backup is from a newer version of the app. Reload the page to update it, then try again.");
+    var S = b.state;
+    if (b.version !== BK_VERSION || !S || typeof S !== "object" || !Array.isArray(S.holdings) || !Array.isArray(b.journal)) return bad("This backup is damaged, so nothing changed.");
+    var isObj = function (x) { return !!x && typeof x === "object" && !Array.isArray(x); };
+    var keep = function (ok, v, other) { if (ok) return v; dropped++; return other; };
+    var isNum = function (v) { return (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) && isFinite(+v) && +v >= 0; };
+    var num = function (v) { return v == null || v === "" ? "" : keep(isNum(v), v, ""); };
+    var str = function (v) { return v == null ? "" : keep(typeof v === "string", v, ""); };
+    var objs = function (list) { return list.filter(function (x) { return keep(isObj(x), true, false); }); };
+    var READ = { t: str, sh: num, cost: num, ovr: num, tgtLo: num, tgtHi: num,
+      acq: function (v) { return v ? keep(typeof v === "string" && imDate(v) === v, v, "") : ""; },
+      acct: function (v) { return v ? keep(v === "taxable" || v === "ira", v, "taxable") : "taxable"; },
+      role: function (v) { return v ? keep(!!roleOf(v), roleOf(v), "") : ""; },
+      rules: function (v) {
+        return !Array.isArray(v) ? keep(v == null, [], []) : objs(v).filter(function (x) { return keep(!!metricDef(x.m), true, false); }).map(function (x) {
+          return { m: x.m, op: x.op === "above" ? "above" : "below", lvl: x.lvl === "" || x.lvl == null ? "" : keep((typeof x.lvl === "number" || typeof x.lvl === "string") && isFinite(+x.lvl), x.lvl, ""), n: keep([1, 2, 3, 4].indexOf(+x.n) >= 0, x.n, 1) };
+        });
+      } };
+    var holdings = objs(S.holdings).map(function (h) {
+      var o = {}; ["t", "sh", "cost", "acq", "acct", "ovr", "role", "tgtLo", "tgtHi", "rules"].forEach(function (k) { if (Object.prototype.hasOwnProperty.call(h, k)) o[k] = READ[k](h[k]); });
+      return o;
+    });
+    var limits = {}, L = isObj(S.limits) ? S.limits : {};
+    Object.keys(DEFAULT_LIMITS).forEach(function (k) { limits[k] = L[k] == null ? DEFAULT_LIMITS[k] : keep(isNum(L[k]) && +L[k] > 0, +L[k], DEFAULT_LIMITS[k]); });
+    var st = readStrategy(S.strategy), targets = {}, splits = {}, names = function (o) { return Object.keys(o).filter(function (k) { return k !== "__proto__"; }); };
+    names(st.sectorTargets).forEach(function (k) { var a = st.sectorTargets[k]; if (keep(Array.isArray(a), true, false)) targets[k] = [num(a[0]), num(a[1])]; });
+    names(st.etfSplits).forEach(function (t) {
+      var x = st.etfSplits[t], o = splits[t] = {};
+      names(x).forEach(function (k) { var v = num(x[k]); if (v !== "" || x[k] === "") o[k] = v; });
+    });
+    st.sectorTargets = targets; st.etfSplits = splits;
+    var m = readMargin(S.margin), M = isObj(S.margin) ? S.margin : {}; m.loan = num(m.loan); m.rate = num(m.rate);
+    if (M.maint != null && !okMaint(M.maint)) dropped++;
+    var cash = +num(S.cash);
+    return { error: null, saved: typeof b.saved === "string" && isFinite(Date.parse(b.saved)) ? localDay(new Date(b.saved)) : null,
+      state: { holdings: holdings, cash: cash, limits: limits, pick: S.pick == null || S.pick === "" ? "" : /^\d+$/.test(S.pick) && +S.pick < holdings.length ? String(S.pick) : "0",
+        hidden: Array.isArray(S.hidden) ? S.hidden.filter(function (t) { return keep(typeof t === "string", true, false); }) : [], strategy: st, margin: m },
+      journal: objs(b.journal).map(function (x) { return { d: str(x.d), t: str(x.t), a: str(x.a), p: x.p == null ? null : keep(isNum(x.p), +x.p, null), w: str(x.w), c: keep(isNum(x.c) && +x.c <= 100, +x.c, 0) }; }),
+      dropped: dropped };
+  }
+  /* What was typed, as text. The holding picked on Decide is left out: looking at another one is not an edit. */
+  function typedNow() { return JSON.stringify([Object.assign({}, state, { pick: "" }), loadJournal()]); }
+  function openBackup(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      var d = readBackup(fr.result);
+      if (d.error) { toast(d.error); return; }
+      im = null; rs = { name: file.name, d: d }; renderImport();
+    };
+    fr.readAsText(file);
+  }
+  function applyRestore() {
+    var d = rs.d, before = JSON.stringify({ state: state, journal: loadJournal() }), name = rs.name;
+    Object.assign(state, d.state); rs = imUndo = null; saveState(); saveJournal(d.journal);
+    rsUndo = { before: before, after: typedNow(), name: name, armed: false }; showState();
+    toast("Restored " + count(d.state.holdings.length, "holding") + " and " + count(d.journal.length, "journal entry", "journal entries") + ".");
+  }
+  function undoRestore() {
+    if (typedNow() !== rsUndo.after && !rsUndo.armed) { rsUndo.armed = true; renderImport(); return; }
+    var b = JSON.parse(rsUndo.before); rsUndo = null; Object.assign(state, b.state); saveState(); saveJournal(b.journal);
+    showState(); toast("Restore undone.");
+  }
+  /* The saved data was replaced: refill every box, and forget whatever pointed at the old holdings. */
+  function showState() {
+    tc.rows = [tcBlank()]; tc.bad = []; tc.sig = null; wi.key = pl.key = ""; pw.ov = {}; pw.tgt = ""; path = []; current = "start";
+    fillInputs(); renderStrategy(); renderSplits(); renderWatchPicker(true); renderAll(); renderJournal(); renderImport();
+  }
+  function renderRestore(el) {
+    if (!rs) {
+      el.innerHTML = '<div class="im-done"><p class="small-note">' + esc(rsUndo.armed ? "You've edited something since this restore. Undo drops those edits too." : "Restored " + rsUndo.name + ".") + '</p><button class="btn ghost small" id="rs-undo" type="button">' + (rsUndo.armed ? "Undo anyway" : "Undo restore") + "</button></div>";
+      return;
+    }
+    var log = loadJournal(), d = rs.d, facts = function (s, j) {
+      var rules = 0; s.holdings.forEach(function (h) { rules += Array.isArray(h.rules) ? h.rules.length : 0; });
+      return { holdings: s.holdings.length, rules: rules, targets: Object.keys(s.strategy.sectorTargets).length, splits: Object.keys(s.strategy.etfSplits).length, journal: j.length, cash: usd2(+s.cash || 0), loan: +s.margin.loan > 0 ? usd2(+s.margin.loan) : "none", limits: s.limits.maxStock + "% / " + s.limits.maxSector + "%" };
+    };
+    var a = facts(state, log), b = facts(d.state, d.journal), n = state.holdings.length;
+    var had = [n ? count(n, "holding") : "", log.length ? count(log.length, "journal entry", "journal entries") : ""].filter(Boolean).join(" and ");
+    el.innerHTML = "<h3>Restore preview: " + esc(rs.name) + '</h3><p class="small-note">' + (d.saved ? "Saved " + d.saved : "No date in the file") + ". Nothing changes until you press Restore.</p>" +
+      '<div class="table-scroll"><table id="rs-table"><thead><tr><th><span class="visually-hidden">What</span></th><th class="num">This browser</th><th class="num">The file</th></tr></thead><tbody>' +
+      [["holdings", "Holdings"], ["rules", "Kill rules"], ["targets", "Sector targets"], ["splits", "Funds with a split"], ["journal", "Journal entries"], ["cash", "Cash"], ["loan", "Margin loan"], ["limits", "Limits: stock / sector"]].map(function (x) {
+        var k = x[0]; return '<tr data-k="' + k + '"><td>' + x[1] + '</td><td class="num">' + esc(a[k]) + '</td><td class="num">' + (a[k] === b[k] ? esc(b[k]) : "<strong>" + esc(b[k]) + "</strong>") + "</td></tr>";
+      }).join("") + "</tbody></table></div>" +
+      '<ul class="flags">' + (had ? '<li class="warn">The file replaces this browser\'s ' + had + ", and its settings. Nothing is merged. If you might want them, save a backup first.</li>" : "") +
+      (d.dropped ? '<li class="warn">' + count(d.dropped, "value") + " in the file could not be read and will be left out.</li>" : "") + "</ul>" +
+      '<div class="row-actions"><button class="btn small" id="rs-apply" type="button">Restore</button>' + (had ? '<button class="btn ghost small" id="rs-save" type="button">Save backup first</button>' : "") + '<button class="btn ghost small" id="rs-cancel" type="button">Cancel</button></div>';
   }
   function loadExample() {
     var have = DATA ? Object.keys(DATA.tickers) : [], pick = function (t) { return have.indexOf(t) >= 0; }, ex = [["AAPL", 40, 150], ["MSFT", 25, 300], ["NVDA", 30, 90], ["JPM", 40, 140], ["XOM", 60, 95], ["AGG", 80, 98]].filter(function (r) { return pick(r[0]); });
@@ -2407,7 +2517,7 @@
   function renderAll(skipHoldings) {
     renderBalance(); renderLenses(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
-    if (im) renderImport();
+    if (im || rs) renderImport();
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
   }
@@ -2427,20 +2537,25 @@
       tds[7].textContent = compact(r.adv); tds[8].textContent = pctSmall(r.advPct); tds[9].textContent = pct(r.w);
     });
   }
+  var LIMIT_BOXES = ["maxStock", "maxSector", "maxCorr", "volBudget", "ddBudget"];
+  /* Boxes that renderAll() doesn't redraw. Used at startup and after a restore. */
+  function fillInputs() {
+    LIMIT_BOXES.forEach(function (k) { $("l-" + k).value = state.limits[k]; });
+    $("addpct").value = state.limits.addPct; $("cash").value = state.cash || 0;
+    $("m-loan").value = state.margin.loan; $("m-maint").value = state.margin.maint; $("m-rate").value = state.margin.rate;
+  }
   function bindLimits() {
-    ["maxStock", "maxSector", "maxCorr", "volBudget", "ddBudget"].forEach(function (k) {
-      var el = $("l-" + k); el.value = state.limits[k];
+    fillInputs();
+    LIMIT_BOXES.forEach(function (k) {
+      var el = $("l-" + k);
       el.addEventListener("change", function () { var v = parseFloat(el.value); if (isFinite(v) && v > 0) { state.limits[k] = v; saveState(); renderAll(true); } else el.value = state.limits[k]; });
     });
-    $("addpct").value = state.limits.addPct;
     $("addpct").addEventListener("change", function () { var v = parseFloat($("addpct").value); if (isFinite(v) && v > 0) { state.limits.addPct = v; saveState(); renderScreen(); } });
     $("sectorf").addEventListener("change", renderScreen);
     $("watch-all").addEventListener("click", function () { state.hidden = []; saveState(); renderWatchPicker(true); renderScreen(); });
     $("watch-none").addEventListener("click", function () { state.hidden = DATA ? Object.keys(DATA.tickers) : []; saveState(); renderWatchPicker(true); renderScreen(); });
     $("textf").addEventListener("input", renderScreen);
-    $("cash").value = state.cash || 0;
     /* Margin inputs: a loan or rate that is blank or 0 or more; a maintenance from 0 up to (not including) 100. */
-    $("m-loan").value = state.margin.loan; $("m-maint").value = state.margin.maint; $("m-rate").value = state.margin.rate;
     [["m-loan", "loan"], ["m-rate", "rate"]].forEach(function (x) {
       $(x[0]).addEventListener("change", function () { var v = $(x[0]).value.trim(); if (v === "" || parseFloat(v) >= 0) { state.margin[x[1]] = v; saveState(); renderAll(true); } else $(x[0]).value = state.margin[x[1]]; });
     });
@@ -2452,6 +2567,8 @@
     $("data-file").addEventListener("change", function (e) { Array.prototype.forEach.call(e.target.files, importBundle); e.target.value = ""; });
     $("data-reset").addEventListener("click", function () { Promise.all([clearBundle(), clearFilings(), clearEtf()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings(), loadEtf()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
     $("export-csv").addEventListener("click", exportCSV);
+    $("save-backup").addEventListener("click", saveBackup);
+    $("restore-file").addEventListener("change", function (e) { if (e.target.files[0]) openBackup(e.target.files[0]); e.target.value = ""; });
     $("import-file").addEventListener("change", function (e) { if (e.target.files[0]) importCSV(e.target.files[0]); e.target.value = ""; });
     bindImport();
     $("copy-csv").addEventListener("click", function () {
@@ -2469,7 +2586,7 @@
     window.addEventListener("hashchange", function () { showTab(location.hash.slice(1)); });
   }
 
-  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens, planImport: planImport, mergeImport: mergeImport };
+  window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens, planImport: planImport, mergeImport: mergeImport, makeBackup: makeBackup, readBackup: readBackup };
   loadState();
   bindLimits();
   bindStrategy(); bindSplits();

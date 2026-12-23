@@ -185,6 +185,7 @@ select[data-f="role"] { min-width: 132px; }
 #im-table { margin-top: 12px; } #im-table td:first-child { width: 28px; } #im-table td .sub { display: block; color: var(--muted); font-size: 12px; }
 #im-table input[type="checkbox"] { width: auto; } #im-table .im-head th { white-space: normal; background: var(--wash); text-transform: none; letter-spacing: 0; color: var(--ink); }
 #im-table .check { margin: 0; } @media (max-width: 560px) { #im-table th, #im-table td { padding: 6px 4px; } #im-table thead th { white-space: normal; } } #im-skipped ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+#rs-table { margin-top: 8px; } #import-box .flags:empty { display: none; }
 .im-done { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 
 /* Compare plans (step 5) */
