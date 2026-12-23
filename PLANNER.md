@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #66 are on `main`. With redesign PR 2 below, all 36 browser suites (1,855 checks) and 3 Python
+As of 2026-12-23: #59 to #67 are on `main`. With redesign PR 3 below, all 37 browser suites (1,940 checks) and 3 Python
 tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the owner's own pass in step 9e.
 
 ## How the work runs
@@ -49,7 +49,7 @@ tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the o
 | 9d | Test whether a small Supabase server could make a Connect button work. No app change | G4 | medium | 9c | Done, dropped by the owner (2026-12-23): it works, but isn't worth it. See 9d below |
 | 9e | Real-data shakedown: a rehearsal at 40 tickers with real prices, then the owner's own portfolio on the live site. Fixes only, no new features | G4 | medium | 9b, 9c | In progress, see 9e below |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
-| 11 | Redesign: the answer first, then the detail, in five PRs | G1, G3, G4 | medium | 9e | PRs 1 and 2 built, see 11 below |
+| 11 | Redesign: the answer first, then the detail, in five PRs | G1, G3, G4 | medium | 9e | PRs 1 to 3 built, see 11 below |
 
 ## Tasks
 
@@ -151,12 +151,16 @@ change no formula, no limit and nothing that is saved.
 - [x] PR 1 (#66), summary at the top: broken limits, value, swing, then the bars, drawn to one scale. Everything else sits in
       sections that start closed when there are holdings. An empty portfolio gets its own start. Older suites open every
       section first, with one line each. Tests: `tests/summary.test.cjs`.
-- [x] PR 2, "Thinking of buying?": a stock and an amount, a verdict, and the purchase drawn on the bars. It judges the
+- [x] PR 2 (#67), "Thinking of buying?": a stock and an amount, a verdict, and the purchase drawn on the bars. It judges the
       portfolio after the purchase (`tryBuy()` in `docs/app.js`): no when Decide would say no (`countsFor()`, shared by both),
       and no when the purchase breaks another limit or makes one worse. Whole shares only, as in Decide. Test changes stays
       as the full comparison, and Compare plans stays in Decide. Also: on an iPhone 13 screen the figures, the box and the
       first bar now fit before scrolling. Tests: `tests/buybox.test.cjs`.
-- [ ] PR 3, charts: a grid of which holdings move together, and a price chart with hover and readable labels.
+- [x] PR 3, charts: "Do they move together?" is a grid of correlations from the same figures as the flags (`renderMoves()` in
+      `docs/app.js`), opening with the 12 largest holdings, with the five closest pairs beside it. A stock in the purchase box
+      gets its own row. The price chart shows the close for any day by mouse, finger or arrow keys, at a readable text size;
+      the outlook charts are readable on a phone too. Also, asked for by the owner: "How to use" in the header, short
+      directions that open on any tab. Tests: `tests/charts.test.cjs`.
 - [ ] PR 4, holdings that fit: cards on a phone, no hidden columns on a desktop.
 - [ ] PR 5, broad funds: SPY alone breaks a 10% per-stock limit. Proposed: a broad fund skips that limit, and the stocks
       inside it still count. This changes a limit rule, so the owner decides first.

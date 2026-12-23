@@ -12,6 +12,7 @@
   <div class="band-in">
     <div class="band-top">
       <h1>Position Decision Helper</h1>
+      <button class="btn ghost small" id="how-open" type="button" aria-expanded="false" aria-controls="howto">How to use</button>
       <nav class="tabs" role="tablist" aria-label="Sections">
         <button role="tab" class="tab" data-tab="portfolio" id="t-portfolio" aria-controls="p-portfolio">Portfolio</button>
         <button role="tab" class="tab" data-tab="decide" id="t-decide" aria-controls="p-decide">Decide</button>
@@ -27,6 +28,32 @@
   </div>
 </header>
 <div class="wrap">
+  <section id="howto" class="panel" aria-labelledby="how-h" hidden>
+    <div class="how-top"><h2 id="how-h" tabindex="-1">How to use this app</h2><button class="btn ghost small" id="how-close" type="button">Close</button></div>
+    <div class="how-cols">
+      <div><h3>Set it up once</h3><ol>
+        <li>Choose the limits you would stick to, under <button class="go" type="button" data-go="sec-limits">Limits and strategy</button>.</li>
+        <li>Add what you own and your cash, under <button class="go" type="button" data-go="sec-holdings">Holdings</button>. You can type it or import a file.</li>
+        <li>Press <button class="go" type="button" data-go="prices">Get real prices</button> and paste your free key. Until then the prices are made up.</li>
+        <li>Press <strong>Save backup</strong>, under Holdings. Everything stays in this browser, so clearing it would erase your work.</li>
+      </ol></div>
+      <div><h3>Before you buy</h3><ol>
+        <li>Refresh your prices. They are from the last market close.</li>
+        <li>Type the stock and an amount under <strong>Thinking of buying?</strong> on the Portfolio tab. It checks your limits, not whether the company is any good.</li>
+        <li>Look at the bars and at <strong>Do they move together?</strong> A stock that moves with what you own spreads your risk less.</li>
+        <li>Looking for ideas? <button class="go" type="button" data-go="screen">Screen</button> ranks stocks by how much they would spread your risk.</li>
+      </ol></div>
+      <div><h3>When something changes</h3><ol>
+        <li>Open <button class="go" type="button" data-go="decide">Decide</button>, pick the holding and answer the questions. If only the price moved, that is rarely a reason to act.</li>
+        <li>Save the decision with your reason. Read it again later in the <button class="go" type="button" data-go="journal">Journal</button>.</li>
+      </ol>
+      <h3>Reading the page</h3><ul>
+        <li>The line across a bar is your limit. Red, with the word "over", is past it.</li>
+        <li>The <span aria-hidden="true">?</span><span class="visually-hidden">question mark</span> icons explain a term, with an example.</li>
+      </ul></div>
+    </div>
+    <p class="small-note">A learning tool, not financial advice. It checks your rules. It does not predict prices.</p>
+  </section>
   <section id="prices-panel" class="panel" aria-label="Get real prices" hidden><div id="pp-body"></div><p id="pp-msg" class="small-note" role="status"></p></section>
   <div class="toast" id="toast" role="status"></div>
 
@@ -45,6 +72,7 @@
       <dl id="buy-facts"></dl>
     </section>
     <div class="panel" id="balance"></div>
+    <section class="panel" id="moves" aria-label="Do they move together?" hidden></section>
     <div id="setup"></div>
     <details class="panel sec" id="sec-holdings">
       <summary><h2>Holdings</h2><span class="sec-note" id="n-holdings"></span></summary>
