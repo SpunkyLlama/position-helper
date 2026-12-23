@@ -168,7 +168,7 @@ const PLAIN = "GOOG + GOOGL is 15.0% of the portfolio (8.0% GOOG + 7.0% GOOGL), 
 
     const p2 = await open(browser, base, FUNDS, { maxStock: 20 }, {}, [WITH, ETF]);
     await p2.click("#t-decide");
-    for (const l of ["Only the price moved", "Yes, I would buy", "Yes, written down", "Yes, there is room"]) await p2.locator("#walk .opt", { hasText: l }).first().click();
+    for (const l of ["Only the price moved", "Yes, I would buy", "Yes, written down"]) await p2.locator("#walk .opt", { hasText: l }).first().click();
     const room = await text(p2, "#walk .verdict");
     check("room: $4,000, about 20 shares", /Room under your limits: \$4,000, about 20 shares/.test(room), room);
     await p2.fill("#wi-add", "50");   // $10,000 more GOOG with new money: 23,000 + 3,000 of 110,000 = 23.6%

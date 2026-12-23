@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #61 are on `main`. With #62 and the class-share sectors, all 32 browser suites (1,556 checks) and 3
+As of 2026-12-23: #59 to #63 are on `main`. With the Decide fix below, all 33 browser suites (1,607 checks) and 3
 Python tests pass, and CI runs them on every PR. Now: the real-data shakedown, step 9e.
 
 ## How the work runs
@@ -126,6 +126,9 @@ Plan approved by the owner, 2026-12-23. One PR per bug found: a red test, then t
       weights matched separate sums. A backup restored in a fresh browser kept everything typed, without the price key.
 - [x] Found in the rehearsal: `BRK.B` was not matched with the `BRK-B` in fund holdings and filings, so a breach of the
       per-stock limit went unreported (#60).
+- [x] Found while trying the app as a new user: the Decide tree asked whether the limits had room and believed the answer, so
+      a stock at 24% of a 10% limit could get Add. The app now answers it (`addCheck()` in `docs/app.js`), and says "Do not
+      add" when a whole share doesn't fit or a limit that stock counts toward is broken. Tests: `tests/addroom.test.cjs`.
 - [ ] Owner, on the live site: save a backup, get real prices, compare with the broker, restore in a private window, and
       refresh a day or more later.
 

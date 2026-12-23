@@ -146,7 +146,7 @@ const byK = (e, k) => e.flags.filter((f) => f.k === k);
     await page.click("#t-decide");
     check("weight: 12.0% in all, naming the accounts", /12\.0% of 15% max \(6\.0% taxable \+ 6\.0% IRA\)/.test(await text(page, "#stats")), await text(page, "#stats"));
     check("picker: tells the two rows apart", (await page.$$eval("#pick option", (o) => o.map((x) => x.textContent))).slice(0, 2).join("|") === "AAPL (taxable) · 6.0%|AAPL (IRA) · 6.0%", "");
-    const room = await walk(page, ["Only the price moved", "Yes, I would buy", "Yes, written down", "Yes, there is room"]);
+    const room = await walk(page, ["Only the price moved", "Yes, I would buy", "Yes, written down"]);
     check("room: $3,000, about 15 shares", /Room under your limits: \$3,000, about 15 shares/.test(room), room);
     await page.fill("#wi-add", "20");
     const add = await text(page, "#wi-addout");

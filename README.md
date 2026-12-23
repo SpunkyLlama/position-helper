@@ -2,7 +2,7 @@
 
 A static web app (GitHub Pages). Prices come from your own free Massive key in the browser, or from a local Python script.
 
-- **Decide**: a decision tree for a stock you own, with the arithmetic for your position.
+- **Decide**: a decision tree for a stock you own, with the arithmetic for your position. The app works out for itself whether your limits have room for more, and says Add only when at least one whole share fits and no limit that stock counts toward is broken.
 - **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it. Each position can also carry a role (core, growth, income, diversifier or speculative) and a target weight range.
 - **Strategy** (Portfolio tab): your horizon and target ranges per sector. Targets are your plan, limits are your hard rules: drift from a target is listed under "Against your targets" in the Balance check, apart from the limit flags. The horizon sets where Test changes, What if and Compare plans open: 6 months for short term, 36 for long term, 12 when not chosen. You can change the months each time.
 - **Definitions**: a ? icon beside each limit, margin input, Balance figure, target, role and what-if slider shows what the term means, a worked example, and what it is for when you plan. Hover or focus it to read; click or tap to pin it; Escape closes. **Terms used in this app**, at the bottom of the Portfolio tab, lists them all.

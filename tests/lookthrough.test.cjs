@@ -195,7 +195,7 @@ const tcRow = (page, k) => page.$$eval("#tc-table tr[data-k]", (rs, key) => { co
     // Limit 15%: room is 15 - 13 = 2%, $2,000 or 10 shares. Without the funds it would be 7%.
     let page = await open(browser, base, EXAMPLE, 15);
     await load(page, ETF); await page.click("#t-decide");
-    const room = await walk(page, ["Only the price moved", "Yes, I would buy", "Yes, written down", "Yes, there is room"]);
+    const room = await walk(page, ["Only the price moved", "Yes, I would buy", "Yes, written down"]);
     check("room: $2,000, about 10 shares, and says funds are counted", /Room under your limits: \$2,000, about 10 shares/.test(room) && /counting your funds/.test(room), room);
     await page.fill("#wi-add", "20");
     const add = await text(page, "#wi-addout");
