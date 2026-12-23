@@ -59,7 +59,7 @@ For each stock it rebuilds discrete quarters from 10-Q and 10-K data (cash-flow 
 
 ## ETF holdings (SEC Form N-PORT)
 
-`scripts/fetch_etf_holdings.py` reads each watchlist fund's latest public N-PORT filing and writes `out/etf-holdings.json`: each fund's as-of date, the weight of every watchlist stock it holds, and how much is in other stocks or in things that are not stocks (bonds, cash pools, derivatives). Load it with the same **Load market data** button. The Balance check then lists the stocks inside your funds, and every per-stock limit check counts them: 8% NVDA held directly, plus 4% through SPY and 1% through QTUM, is 13%. Sector figures still use the split you type, because N-PORT gives no sectors. Without the file, nothing changes. A class share is matched whether you type `BRK.B`, `BRK/B` or `BRK-B`.
+`scripts/fetch_etf_holdings.py` reads each watchlist fund's latest public N-PORT filing and writes `out/etf-holdings.json`: each fund's as-of date, the weight of every watchlist stock it holds, and how much is in other stocks or in things that are not stocks (bonds, cash pools, derivatives). Load it with the same **Load market data** button. The Balance check then lists the stocks inside your funds, and every per-stock limit check counts them: 8% NVDA held directly, plus 4% through SPY and 1% through QTUM, is 13%. Sector figures still use the split you type, because N-PORT gives no sectors. Without the file, nothing changes. A class share is matched whether you type `BRK.B`, `BRK/B` or `BRK-B`. GOOG and GOOGL count as one stock everywhere a limit, a target or balance is checked, with or without this file; their prices, costs and taxes stay separate.
 
 ```
 SEC_USER_AGENT="Your Name you@example.com" python scripts/fetch_etf_holdings.py
