@@ -4,6 +4,7 @@
    THE CONTRACT (redesign PR 4, plan approved by the owner 2026-12-23)
      On a desktop the Holdings table shows all its columns with no sideways scrolling, and no figure is cut off.
      On anything narrower each holding is a card: every field in view, each with its label, none on top of another.
+     Figures still fit when the web font is missing and the computer draws them wider.
      Both are the same table, so a screen reader still hears rows and cells. Editing, removing and saving work as before. */
 const { chromium } = require("playwright");
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -91,6 +92,13 @@ const FINE = { scroll: 0, out: [], cut: [], over: [] };
     check(w + "px: the date has room for its year", await page.$eval('#holdings [data-f="acq"]', (e) => e.getBoundingClientRect().width) >= 114, "");
     check(w + "px: the headings row is out of sight", await page.$eval("#holdings thead", (e) => e.getBoundingClientRect().height <= 1), "");
     check(w + "px: the page doesn't scroll sideways", await flat(page), ""); await done(w + "px", page);
+  }));
+
+  /* Without the web font the figures are drawn in whatever the computer has, a little wider. Boxes that only just fit cut them off. */
+  [["the fallback font", "#holdings * { font-family: 'DejaVu Sans Mono', monospace !important; }"], ["figures 4% wider", "#holdings input { letter-spacing: .32px; }"]].forEach(([n, css]) => job(n, async () => {
+    const page = await openAll(st(MIX), 1280); await page.addStyleTag({ content: css }); const bad = {};
+    for (const w of [1280, 1160, 1159, 1024, 960, 768, 700, 390, 375, 361, 360, 320]) { await page.setViewportSize({ width: w, height: 900 }); const l = await look(page); if (JSON.stringify(l) !== JSON.stringify(FINE)) bad[w] = l; }
+    eq(n + ": nothing cut off at any width", bad, {}); await done(n, page);
   }));
 
   job("a tablet uses its width", async () => {

@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #68 are on `main`. With redesign PR 4 below, all 38 browser suites (2,018 checks) and 3 Python
+As of 2026-12-23: #59 to #68 are on `main`. With redesign PR 4 below, all 38 browser suites (2,022 checks) and 3 Python
 tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the owner's own pass in step 9e.
 
 ## How the work runs
