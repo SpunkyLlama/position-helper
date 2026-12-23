@@ -175,6 +175,12 @@ node tests/import.test.cjs
 
 An import updates holdings and never wipes what the file doesn't have. The suite checks what is matched, changed, added, kept and skipped, lots and accounts it can't tell apart, a broker-style file, and that nothing is saved before Apply and Undo restores it exactly. The broker files are made up from common header names, not copied from a real broker.
 
+```
+node tests/guide.test.cjs
+```
+
+The "Bring in your holdings" guide: its warnings, what the prompt asks for and that nothing you typed is in it, a made-up answer going through the import cleanly (blanks, two accounts, fractional shares), a comma inside a number, and that a pasted answer always gets a preview. It can't test the Robinhood connection or what a real AI app answers.
+
 ## Backup and restore
 
 ```

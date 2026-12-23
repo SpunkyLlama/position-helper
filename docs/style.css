@@ -183,6 +183,8 @@ select[data-f="role"] { min-width: 132px; }
 .su-grid [aria-invalid="true"] { border-color: var(--loss); } #limits-start { margin: 10px 0 14px; } #limits-start .btn { margin-top: 8px; } #limits-start:empty { display: none; }
 
 /* Import preview (step 6) */
+#guide { margin: 14px 0; } #guide > summary { cursor: pointer; font-weight: 600; } #guide h3 { margin: 14px 0 6px; } #guide ul, #guide ol { padding-left: 20px; } #guide li { margin-bottom: 8px; }
+#guide pre { margin: 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); } #guide textarea { display: block; width: 100%; box-sizing: border-box; margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); } #guide textarea::placeholder { color: var(--muted); opacity: 1; }
 #import-box:empty { display: none; } #import-box { margin: 14px 0; padding: 14px; border: 1px solid var(--accent); border-radius: 6px; }
 #import-box h3 { margin: 0 0 4px; overflow-wrap: anywhere; } #import-box details { margin-top: 10px; } #import-box summary { cursor: pointer; font-weight: 600; }
 .im-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; margin-top: 8px; }
