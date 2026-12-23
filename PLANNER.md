@@ -23,7 +23,7 @@ only this file), and CI runs them on every PR.
 | G1 | **Where is my portfolio now?** Value, weights, sectors, correlation, volatility, against the user's limits | Every limit, including per-stock limits inside ETFs, is checked on share of equity | Done: 3d, and one stock in two accounts counts once |
 | G2 | **What is each position for, and is it doing that job?** A role and target per holding, drift from the plan | Roles, targets and drift are shown, and investor lenses compare the portfolio with known styles | Roles and drift done (2a, 2b); lenses built (step 7), rules waiting for the owner |
 | G3 | **What happens if I add or remove shares?** Before and after for any buy, sell or new ticker | Test changes covers every measure, and one position's plans (hold, trim, add, exit) sit side by side | Test changes done (4a, 4b); plans built (5) |
-| G4 | **Usable by other people**, each with their own data in their own browser | A first-run step asks for limits, maintenance and horizon, and price data works without Python | First-run step, import and backup built; price data still needs Python (step 9) |
+| G4 | **Usable by other people**, each with their own data in their own browser | A first-run step asks for limits, maintenance and horizon, and price data works without Python | First-run step, import and backup built; prices without Python built (9a); filings and fund holdings still need it |
 
 ## Steps
 
@@ -42,8 +42,11 @@ only this file), and CI runs them on every PR.
 | 7 | Investor lenses: lens rules, a pass and miss summary, a row in Test changes | G2 | medium | 4b | Done: #48, #49; owner may still edit the rules |
 | 5 | Compare plans for one position: hold, trim, add, exit | G3 | low | 4a, 4b | Done: #50 |
 | 6 | CSV import that updates holdings without wiping roles, targets and kill rules; broker files; then a backup file | G4 | medium | 2b | Done: #51, #52, #53; a real broker file is untried |
-| 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | Built: setup card, "the starting" limits until confirmed, horizon sets the starting months |
-| 9 | Browser API key route for price data | G4 | high | 8 | Later: needed for long-term use by others |
+| 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | Done: #54, setup card, "the starting" limits until confirmed, horizon sets the starting months |
+| 9a | Get real prices in the browser with your own Massive key | G4 | high | 8 | Built: `docs/prices.js`, same figures as `fetch_data.py` |
+| 9b | Quick refresh: only the days that are missing | G4 | medium | 9a | Next |
+| 9c | Holdings guide: a prompt for people whose AI app is connected to Robinhood, CSV for the rest | G4 | low | 9a | After 9b |
+| 9d | Test whether a small Supabase server could make a Connect button work. No app change | G4 | medium | 9c | Owner's go-ahead first |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
 
 ## Tasks

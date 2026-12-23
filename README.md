@@ -1,6 +1,6 @@
 # Position Decision Helper
 
-A static web app (GitHub Pages) plus a local Python script that fetches prices.
+A static web app (GitHub Pages). Prices come from your own free Massive key in the browser, or from a local Python script.
 
 - **Decide**: a decision tree for a stock you own, with the arithmetic for your position.
 - **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it. Each position can also carry a role (core, growth, income, diversifier or speculative) and a target weight range.
@@ -20,10 +20,20 @@ Learning tool, not financial advice.
 
 ## Privacy and data licensing
 
-- Your shares, cost basis, limits and journal live in your browser's storage and are never sent anywhere. Use Save backup and Restore backup to move all of it to another browser or computer. The holdings CSV is a plain table for Excel or Power Query: it carries each holding's role and target range, but not kill rules, sector targets, fund splits, limits or the journal.
-- Prices come from [yfinance](https://pypi.org/project/yfinance/), which is unofficial and says Yahoo's data is for personal use only. So the script runs on **your** machine and writes `out/market-data.json`, which is git-ignored. Never commit or publish it. The repo ships only a synthetic demo bundle.
+- Your shares, cost basis, limits and journal live in your browser's storage and are never sent anywhere. If you use **Get real prices**, the ticker symbols you hold or typed, a date range and your key go to Massive, and nothing else. Use Save backup and Restore backup to move all of it to another browser or computer. The holdings CSV is a plain table for Excel or Power Query: it carries each holding's role and target range, but not kill rules, sector targets, fund splits, limits or the journal.
+- **With your own Massive key:** prices go from Massive straight to your browser and stay there. The key is kept in that browser until you press Forget key. It is never in a backup, the repo or a web address, but anyone using that browser could read it, and so could any other page on the same `github.io` address. Massive's terms cover personal, non-business use and don't let you pass its data on, so each person needs their own key. Read [the terms](https://massive.com/legal/market-data-terms-of-service) yourself: this is not legal advice.
+- **With the Python script:** prices come from [yfinance](https://pypi.org/project/yfinance/), which is unofficial and says Yahoo's data is for personal use only. So the script runs on **your** machine and writes `out/market-data.json`, which is git-ignored. Never commit or publish it. The repo ships only a synthetic demo bundle.
 
-## Use it
+## Use it without Python
+
+1. Get a free key from [Massive](https://massive.com/) (formerly Polygon).
+2. In the app, add your holdings, press **Get real prices** and paste the key.
+3. Type any other tickers you're considering, and pick a sector for the ones the app doesn't know. Massive doesn't send sectors.
+4. Press **Get prices**. The free plan allows 5 calls a minute, so 15 tickers take about 3 minutes and 40 about 8. Nothing changes until it finishes, and Stop keeps what has arrived.
+
+Prices are end of day, up to yesterday. Company filings and fund holdings still need the Python scripts below.
+
+## Use it with Python
 
 1. `pip install -r requirements.txt`
 2. Copy `watchlist.csv` to `watchlist.local.csv` (git-ignored) and edit it: ticker, sector, name. Sector is hand-tagged and drives the sector limit. Put your real holdings in with your candidates.
@@ -144,7 +154,11 @@ Three styles (Buffett-style quality, Ackman-style concentrated, Burry-style deep
 
 yfinance scrapes Yahoo's endpoints, so it can break or be rate limited without notice. The script downloads in batches of 20 with pauses and retries a failed batch. A ticker that returns nothing is listed in the app's badge as failed.
 
+Massive's closing prices allow for splits but not dividends, so `docs/prices.js` scales the prices before each ex-dividend date by 1 − dividend ÷ the close before it. Dividends in other currencies are left out. If Massive sends no dividends at all, the badge says so.
+
 ## Bundle contents
+
+`docs/prices.js` builds the same bundle in the browser with the same formulas. If you change one, change both: `tests/prices.test.cjs` compares them.
 
 `scripts/fetch_data.py` (stats are standard library; the fetch needs pandas and yfinance) writes one JSON file: last close and 1-year volatility, max drawdown and return per ticker; the average daily volume in shares over the last 30 trading days; the correlation of daily log returns over 252 trading days; about 1 year of `[date, close, adjClose, volume]` history for the chart and the stats. Volume is `null` for a day Yahoo returns none. A bundle made before volume was added still loads: volume columns show n/a and the volume stat rows say "no data".
 

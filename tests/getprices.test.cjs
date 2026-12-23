@@ -89,7 +89,7 @@ async function go(page, key) {
   await panel(page); if (key !== undefined) await page.fill("#pp-key", key);
   await page.click("#pp-go"); await ended(page);
 }
-const value = (page, i) => page.locator("#holdings tbody tr").nth(i).innerText();
+const value = (page, i) => page.locator("#holdings tbody tr").nth(i).evaluate((tr) => [tr.textContent].concat([...tr.querySelectorAll("input")].map((e) => e.value + "/" + e.placeholder)).join("|"));
 const setFile = (page, sel, name, obj) => page.setInputFiles(sel, { name, mimeType: "application/json", buffer: Buffer.from(typeof obj === "string" ? obj : JSON.stringify(obj)) });
 /* A bundle as fetch_data.py writes it. */
 const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "data", "demo.json"), "utf8")); d.demo = false; d.asOf = "2026-12-21"; return d; };
@@ -119,7 +119,10 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     await page.fill("#pp-key", "  " + SECRET + " "); await page.click("#pp-go");
     await page.waitForFunction(() => /\d of 3/.test(document.getElementById("pp-prog").textContent));
     eq("while it runs nothing else has changed", [await badge(page), await value(page, 0)], [before, held]);
+    await page.focus("#pp-extra"); await page.keyboard.type("half typ");
     release(); page.api.hold = null; await ended(page);
+    eq("what was being typed when it finished is still there", await page.evaluate(() => [document.getElementById("pp-extra").value, document.activeElement.id]), ["half typ", "pp-extra"]);
+    await page.fill("#pp-extra", "");
     like("the badge gives the date", await badge(page), /Prices as of 2026-12-22/); check("and is no longer a demo", !/demo/i.test(await badge(page)), await badge(page));
     like("it says how many loaded", await msg(page), /3 tickers/);
     check("the holding has a real price", (await value(page, 1)).indexOf("Unknown") < 0 && (await value(page, 0)) !== held, await value(page, 1));
@@ -147,8 +150,10 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     const sectors = () => page.evaluate(() => { const S = JSON.parse(localStorage.getItem("position-helper-v2")); return Object.keys(PositionHelper.evaluate({ holdings: S.holdings, cash: 0, limits: S.limits, strategy: S.strategy, margin: S.margin }).sectors).sort(); });
     eq("picking one applies at once", await sectors(), ["Energy", "Health Care", "Technology"]);
     eq("they are saved with what you typed", (await saved(page)).prices, { sectors: { ZZZQ: "Energy", FNDX: "Health Care" }, funds: { FNDX: true }, extra: [] });
-    const lens = () => page.evaluate(() => document.getElementById("lenses").innerText);
-    like("a ticked fund is left out of the company rules", await lens(), /fund/i);
+    const lens = () => page.evaluate(() => document.getElementById("lenses").textContent);
+    like("a ticked fund is left out of the company rules", await lens(), /FNDX/);
+    await page.uncheck('.pp-fund[data-t="FNDX"]'); const off = await lens(); await page.check('.pp-fund[data-t="FNDX"]');
+    check("and unticking it changes that", off !== await lens(), "the lenses read the same");
     await page.reload(); await fast(page); eq("they survive a reload", await sectors(), ["Energy", "Health Care", "Technology"]);
     const bk = await page.evaluate(() => JSON.stringify(PositionHelper.makeBackup()));
     await page.click("#get-prices"); await page.selectOption('.pp-sec[data-t="ZZZQ"]', ""); eq("clearing one puts it back to Unknown", await sectors(), ["Health Care", "Technology", "Unknown"]);
@@ -202,7 +207,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     page.api.mode = { ZZZQ: 500 }; await go(page);
     like("the rest move on", await badge(page), /Prices as of 2026-12-30/); like("the old ones are marked with their date", await badge(page), /ZZZQ.*2026-12-22/);
     eq("and still price the holding", await page.evaluate(() => /no price data/i.test(document.getElementById("balance").innerText)), false);
-    check("the holding row still has a value", !!had && /\$/.test(await value(page, 1)), await value(page, 1));
+    eq("at the same price", (await value(page, 1)).split("|").slice(1), had.split("|").slice(1));
     await done("older prices", page);
   });
 
@@ -243,7 +248,7 @@ const pyFile = () => { const d = JSON.parse(fs.readFileSync(path.join(DOCS, "dat
     await page.focus("#get-prices"); await page.keyboard.press("Enter");
     eq("the button says it is open", await page.getAttribute("#get-prices", "aria-expanded"), "true");
     check("no sideways page scroll", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "");
-    eq("every box has a label", await page.$$eval("#prices-panel input, #prices-panel select", (l) => l.filter((e) => !e.labels.length && !e.getAttribute("aria-label")).length), 0);
+    eq("every box has a label", await page.evaluate(() => [...document.querySelectorAll("#prices-panel input, #prices-panel select")].filter((e) => !e.labels.length).length), 0);
     eq("the key box hides what is typed", await page.getAttribute("#pp-key", "type"), "password");
     await done("phone", page);
   });

@@ -112,14 +112,27 @@
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return memStore[k] || null; } }
   function lsSet(k, v) { memStore[k] = v; try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } }
+  function lsDel(k) { delete memStore[k]; try { localStorage.removeItem(k); } catch (e) { /* storage unavailable */ } }
   function setupOf(v) { return v === "open" || v === "skipped" ? v : undefined; }
   function loadState() {
     // Nothing saved yet: a new user. "open" shows the setup card; saved data without setup counts as confirmed.
     state.setup = "open";
     try {
       var s = JSON.parse(lsGet(KEY) || "null");
-      if (s && Array.isArray(s.holdings)) { state.setup = setupOf(s.setup); state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; state.strategy = readStrategy(s.strategy); state.margin = readMargin(s.margin); }
+      if (s && Array.isArray(s.holdings)) { state.setup = setupOf(s.setup); state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; state.strategy = readStrategy(s.strategy); state.margin = readMargin(s.margin); state.prices = pricesOf(s.prices); }
     } catch (e) { /* ignore corrupt state */ }
+  }
+  /* What was typed in the Get real prices panel: { sectors: { T: name }, funds: { T: true }, extra: [T] }, or undefined
+     when nothing was. bad() is told about each value that can't be used. The provider key is never part of this. */
+  function pricesOf(x, bad) {
+    var isObj = function (v) { return !!v && typeof v === "object" && !Array.isArray(v); }, out = { sectors: {}, funds: {}, extra: [] }, no = bad || function () {};
+    if (x == null) return undefined;
+    if (!isObj(x)) { no(); return undefined; }
+    [["sectors", function (v) { return typeof v === "string" && v; }], ["funds", function (v) { return v === true; }]].forEach(function (k) {
+      if (isObj(x[k[0]])) Object.keys(x[k[0]]).forEach(function (t) { if (t !== "__proto__" && k[1](x[k[0]][t])) out[k[0]][t] = x[k[0]][t]; else no(); });
+    });
+    if (Array.isArray(x.extra)) x.extra.forEach(function (t) { if (typeof t === "string" && t) out.extra.push(t); else no(); });
+    return out;
   }
   function readStrategy(x) {
     var out = defaultStrategy();
@@ -290,6 +303,10 @@
   }
   function storedBundle() { return idb("readonly", function (s) { return s.get("bundle"); }).catch(function () { return memStore.bundle || null; }); }
   function storeBundle(b) { memStore.bundle = b; return idb("readwrite", function (s) { return s.put(b, "bundle"); }).catch(function () { /* kept in memory only */ }); }
+  /* Prices fetched so far, so a load that was stopped can carry on, even after a reload: { to, at, bars: { T: bars } }. */
+  function storedPart() { return idb("readonly", function (s) { return s.get("part"); }).catch(function () { return memStore.part || null; }); }
+  function storePart(b) { memStore.part = b; return idb("readwrite", function (s) { return s.put(b, "part"); }).catch(function () { /* memory only */ }); }
+  function clearPart() { delete memStore.part; return idb("readwrite", function (s) { return s["delete"]("part"); }).catch(function () { /* ignore */ }); }
   function clearBundle() { delete memStore.bundle; return idb("readwrite", function (s) { return s["delete"]("bundle"); }).catch(function () { /* ignore */ }); }
   function storedFilings() { return idb("readonly", function (s) { return s.get("filings"); }).catch(function () { return memStore.filings || null; }); }
   function storeFilings(b) { memStore.filings = b; return idb("readwrite", function (s) { return s.put(b, "filings"); }).catch(function () { /* memory only */ }); }
@@ -310,7 +327,17 @@
   function setData(b) {
     DATA = b; CORR = b.corr; HIST = b.history || {}; CIDX = {};
     CORR.tickers.forEach(function (t, i) { CIDX[t] = i; });
+    applySectors();
   }
+  /* The provider sends no sectors. A ticker the app already knew keeps its sector; the rest use the one typed in the panel. */
+  function applySectors() {
+    if (!DATA || !fromPanel()) return;
+    var x = state.prices || { sectors: {}, funds: {} }, own = function (o, t) { return Object.prototype.hasOwnProperty.call(o, t) ? o[t] : null; };
+    Object.keys(DATA.tickers).forEach(function (t) { var d = DATA.tickers[t]; d.sector = d.known || own(x.sectors, t) || "Unknown"; d.fund = !!own(x.funds, t); });
+  }
+  /* Where the loaded prices came from: the panel, or the user's own fetch_data.py file. Neither is true for the demo. */
+  function fromPanel() { return !!DATA && DATA.source === "massive"; }
+  function fromFile() { return !!DATA && !DATA.demo && !fromPanel(); }
   function validBundle(b) { return b && b.tickers && b.corr && Array.isArray(b.corr.tickers) && Array.isArray(b.corr.matrix); }
   function loadData() {
     return storedBundle().then(function (b) {
@@ -323,7 +350,7 @@
     fr.onload = function () {
       var b; try { b = JSON.parse(String(fr.result)); } catch (e) { b = null; }
       if (validBundle(b)) {
-        setData(b); storeBundle(b); renderBadge(); renderTickerList(); renderAll(); toast("Loaded " + Object.keys(b.tickers).length + " tickers, as of " + b.asOf + ".");
+        stopPrices(); setData(b); storeBundle(b); renderBadge(); renderTickerList(); renderAll(); toast("Loaded " + Object.keys(b.tickers).length + " tickers, as of " + b.asOf + ".");
       } else if (validFilings(b)) {
         FIL = b; storeFilings(b); renderBadge(); renderAll(); toast("Loaded filings for " + Object.keys(b.companies).length + " companies.");
       } else if (validEtf(b)) {
@@ -337,12 +364,12 @@
   function renderBadge() {
     var b = $("data-badge");
     renderFilBadge(); renderEtfBadge();
-    if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Load a bundle made by scripts/fetch_data.py."; return; }
-    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: prices are synthetic. Run scripts/fetch_data.py on your machine and load the bundle."; return; }
-    var age = daysSince(DATA.asOf);
+    if (!DATA) { b.className = "badge demo"; b.textContent = "No market data. Press Get real prices, or load a file made by scripts/fetch_data.py."; return; }
+    if (DATA.demo) { b.className = "badge demo"; b.textContent = "DEMO DATA: prices are synthetic. Press Get real prices, or load a file made by scripts/fetch_data.py."; return; }
+    var age = daysSince(DATA.asOf), kept = Object.keys(DATA.tickers).filter(function (t) { return DATA.tickers[t].kept; }).map(function (t) { return t + " (" + DATA.tickers[t].date + ")"; });
     renderFilBadge();
     b.className = "badge" + (age != null && age <= 4 ? " ok" : "");
-    b.textContent = "Prices as of " + DATA.asOf + (age > 4 ? " (stale: run fetch_data.py again)" : "") + (DATA.failed && DATA.failed.length ? " · failed: " + DATA.failed.join(", ") : "");
+    b.textContent = "Prices as of " + DATA.asOf + (age > 4 ? (fromPanel() ? " (stale: get prices again)" : " (stale: run fetch_data.py again)") : "") + (DATA.failed && DATA.failed.length ? " · failed: " + DATA.failed.join(", ") : "") + (kept.length ? " · older prices kept: " + kept.join(", ") : "") + (DATA.noDivs ? " · dividends not counted" : "");
   }
   function renderFilBadge() {
     var b = $("fil-badge");
@@ -364,6 +391,126 @@
     return v == null ? null : v;
   }
 
+  /* ============ get real prices: the panel ============ */
+  /* The fetching and the figures are in prices.js. The result has the shape of fetch_data.py's file plus source: "massive",
+     so nothing else in the app needs to know where prices came from. The key has its own entry in this browser: it is
+     not in state, so it can't end up in a backup. */
+  var PP = window.PRICES.providers[window.PRICES.use], PKEY = "position-helper-key-" + PP.id, PART_HOURS = 6;
+  var pr = { open: false, run: null, armed: false, have: {}, known: {} };   // run: { stop } while loading
+  function heldTickers() { var seen = {}; state.holdings.forEach(function (h) { var t = String(h.t || "").trim().toUpperCase(); if (t) seen[t] = 1; }); return Object.keys(seen); }
+  function wantTickers() { var seen = {}; heldTickers().concat("SPY", state.prices ? state.prices.extra : []).forEach(function (t) { seen[t] = 1; }); return Object.keys(seen); }
+  /* { sector, name } for a ticker the app already has a sector for: from the prices loaded now, else from the demo list. */
+  function knownTicker(t) {
+    var own = function (o) { return o && Object.prototype.hasOwnProperty.call(o, t) ? o[t] : null; }, d = DATA && own(DATA.tickers), k = own(pr.known);
+    var s = d && (fromPanel() ? d.known : d.sector !== "Unknown" ? d.sector : null);
+    return { sector: s || (k ? k.sector : null), name: (d && d.name) || (k ? k.name : "") };
+  }
+  function takes(sec) { return sec < 20 ? "a few seconds" : sec < 70 ? "about a minute" : "about " + Math.round(sec / 60) + " minutes"; }
+  function pricesMsg(m, bad) { var el = $("pp-msg"); el.textContent = m; el.className = bad ? "warn-line" : "small-note"; }
+  function stopPrices() { if (pr.run) pr.run.stop = true; }
+  function openPrices() {
+    // The demo file is only read here for its ticker names and sectors, which the provider doesn't send.
+    var part = storedPart().then(function (b) { pr.have = b && b.to === window.PRICES.lastDay(Date.now()) && Date.now() - b.at < PART_HOURS * 3600000 ? b.bars : {}; });
+    var names = Object.keys(pr.known).length ? null : getJSON("data/demo.json").then(function (d) { Object.keys(d.tickers).forEach(function (t) { pr.known[t] = { sector: d.tickers[t].sector, name: d.tickers[t].name }; }); }).catch(function () { /* sectors can still be typed */ });
+    return Promise.all([part, names]);
+  }
+  function renderPrices() {
+    var box = $("prices-panel"), el = $("pp-body"), act = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : "", typed = $("pp-key") ? $("pp-key").value : "";
+    var ex = $("pp-extra"), half = ex && ex.value !== ex.defaultValue ? ex.value : null;   // being typed while a load ends
+    box.hidden = !pr.open; $("get-prices").setAttribute("aria-expanded", pr.open ? "true" : "false");
+    if (!pr.open) { el.innerHTML = ""; return; }
+    var want = wantTickers(), left = want.filter(function (t) { return !pr.have[t]; }).length, x = state.prices || { sectors: {}, funds: {}, extra: [] }, held = heldTickers();
+    var ask = want.filter(function (t) { return !knownTicker(t).sector; }), names = {};
+    Object.keys(pr.known).forEach(function (t) { names[pr.known[t].sector] = 1; }); Object.keys(x.sectors).forEach(function (t) { names[x.sectors[t]] = 1; });
+    var opts = function (cur) { return '<option value="">Unknown</option>' + Object.keys(names).sort().map(function (n) { return '<option value="' + esc(n) + '"' + (n === cur ? " selected" : "") + ">" + esc(n) + "</option>"; }).join(""); };
+    el.innerHTML = "<h2>Get real prices</h2>" +
+      '<p class="small-note">End-of-day prices from ' + esc(PP.name) + ", using your own free key. Only the ticker symbols, dates and your key are sent to them: never your shares, costs or limits.</p>" +
+      (lsGet(PKEY) ? '<p class="small-note pp-key">Your ' + esc(PP.name) + ' key is saved in this browser. <button class="btn ghost small" id="pp-forget" type="button">Forget key</button></p>'
+        : '<div class="field pp-key"><label for="pp-key">Your ' + esc(PP.name) + ' key</label><input id="pp-key" type="password" autocomplete="off" spellcheck="false" aria-describedby="pp-key-note"></div>' +
+          '<p class="small-note" id="pp-key-note"><a id="pp-signup" href="' + esc(PP.signup) + '" target="_blank" rel="noopener noreferrer">Get a free key from ' + esc(PP.name) + "</a>. It is kept in this browser until you press Forget key, and is never put in a backup. Anyone using this browser could read it, and so could any other page on the same github.io address.</p>") +
+      '<p class="pp-list"><strong>Tickers:</strong> ' + esc(held.length ? held.join(", ") : "none held yet") + (held.indexOf("SPY") < 0 ? ", plus SPY to measure your holdings against the market" : "") + ".</p>" +
+      '<div class="field pp-extra"><label for="pp-extra">Others you are considering</label><input id="pp-extra" type="text" autocomplete="off" placeholder="QQQ, KO" value="' + esc(x.extra.filter(function (t) { return held.indexOf(t) < 0; }).join(", ")) + '"></div>' +
+      (ask.length ? "<h3>Sectors</h3>" + '<p class="small-note">' + esc(PP.name) + " doesn't send sectors, and the app doesn't know these. Left as Unknown, they aren't checked against your sector limit.</p>" +
+        '<div class="pp-secs">' + ask.map(function (t, i) {
+          return '<div class="pp-row"><label for="pp-s-' + i + '">' + esc(t) + '</label><select class="pp-sec" id="pp-s-' + i + '" data-t="' + esc(t) + '">' + opts(x.sectors[t]) + '</select><label class="check"><input type="checkbox" class="pp-fund" id="pp-f-' + i + '" data-t="' + esc(t) + '"' + (x.funds[t] ? " checked" : "") + "> This is a fund</label></div>";
+        }).join("") + "</div>" : "") +
+      '<div class="row-actions">' + (pr.run ? '<button class="btn ghost small" id="pp-stop" type="button">Stop</button><span id="pp-prog" class="small-note">' + esc(pr.run.text) + "</span>"
+        : '<button class="btn small" id="pp-go" type="button">' + (pr.armed ? "Replace my file's prices" : "Get prices") + '</button><span class="small-note">' + (left ? "Takes " + takes(window.PRICES.seconds(PP, left + 1)) + " for " + count(left, "ticker") + ". The free plan allows " + PP.calls + " calls a minute." : "These were fetched in the last few hours, so it takes a few seconds.") + "</span>") + "</div>";
+    if ($("pp-key")) $("pp-key").value = typed;
+    if (half != null) $("pp-extra").value = half;
+    if (act && $(act)) $(act).focus();
+  }
+  function getPrices() {
+    var box = $("pp-key"), typed = box ? box.value.trim() : "", key = typed || lsGet(PKEY);
+    if (!key) { pricesMsg("Paste your " + PP.name + " key first.", true); if (box) box.focus(); return; }
+    if (!/^[\x21-\x7e]{8,200}$/.test(key)) { pricesMsg("That doesn't look like a key. Copy it again from your " + PP.name + " account.", true); if (box) box.focus(); return; }
+    var want = wantTickers();
+    if (fromFile() && !pr.armed) {
+      pr.armed = true; renderPrices(); $("pp-go").focus();
+      pricesMsg("You loaded " + count(Object.keys(DATA.tickers).length, "ticker") + " from your own file, as of " + DATA.asOf + ". Getting prices here replaces them with these " + want.length + ". Press again to go ahead.", true); return;
+    }
+    lsSet(PKEY, key); if (box) box.value = "";
+    var run = pr.run = { stop: false, text: "Starting" }, to = window.PRICES.lastDay(Date.now()), part = null;
+    pr.armed = false; pricesMsg(""); renderPrices(); $("pp-stop").focus();
+    openPrices().then(function () {
+      part = { to: to, at: Date.now(), bars: Object.assign({}, pr.have) };
+      return window.PRICES.load({ provider: PP, key: key, tickers: want, to: to, have: pr.have, stopped: function () { return run.stop; },
+        onBars: function (t, bars) { pr.have[t] = part.bars[t] = bars; storePart(part); },
+        onProgress: function (n, of) { run.text = n + " of " + of + (n < of ? ", " + takes(window.PRICES.seconds(PP, of - n)) + " left" : ""); if ($("pp-prog")) $("pp-prog").textContent = run.text; } });
+    }).then(function (got) { endPrices(run, want, got); }).catch(function (e) { endPrices(run, want, { end: "error", bars: {} }); if (window.console) console.error(e); });
+  }
+  function endPrices(run, want, got) {
+    var n = Object.keys(got.bars).length, had = !!document.activeElement && document.activeElement.id === "pp-stop";
+    var again = n ? " The " + count(n, "ticker") + " fetched so far " + (n === 1 ? "is" : "are") + " kept, so the next try starts from there." : "", end = run.stop ? "stop" : got.end, bad = true, m;
+    pr.run = null;
+    if (end === "key") { lsDel(PKEY); m = PP.name + " didn't accept that key, so nothing changed. Check it and paste it again."; }
+    else if (end === "stop") { m = "Stopped. Your prices haven't changed." + again; bad = false; }
+    else if (end === "network") m = "The connection to " + PP.name + " was lost, so your prices haven't changed." + again;
+    else if (end === "limit") m = PP.name + " kept answering \"too many calls\", so your prices haven't changed. Something else may be using the same key. Wait a few minutes and try again." + again;
+    else if (end !== "done") m = "Something went wrong here, so your prices haven't changed." + again;
+    else if (!n) m = "No prices came back, so nothing changed. " + got.failed.map(function (f) { return f.t + ": " + f.why; }).join("; ") + ".";
+    else { m = usePrices(want, got); bad = got.failed.length > 0 || got.noDivs; }
+    renderPrices(); pricesMsg(m, bad); if (had && $("pp-go")) $("pp-go").focus();
+  }
+  /* Builds the new bundle and swaps it in. A ticker that failed keeps the real prices it had before, with their date. */
+  function usePrices(want, got) {
+    var rows = {}, kept = [], gone = [], why = {}; got.failed.forEach(function (f) { why[f.t] = f.why; });
+    want.forEach(function (t) {
+      if (got.bars[t]) rows[t] = window.PRICES.adjust(got.bars[t], got.divs[t] || []);
+      else if (DATA && !DATA.demo && DATA.tickers[t] && HIST[t] && HIST[t].length) { rows[t] = HIST[t]; kept.push(t); }
+      else gone.push(t);
+    });
+    var b = window.PRICES.buildBundle(want.map(function (t) { var k = knownTicker(t); return { ticker: t, sector: "Unknown", name: k.name }; }), rows, gone, Date.now());
+    Object.keys(b.tickers).forEach(function (t) { var s = knownTicker(t).sector; if (s) b.tickers[t].known = s; if (kept.indexOf(t) >= 0) b.tickers[t].kept = true; });
+    b.source = PP.id; if (got.noDivs) b.noDivs = true;
+    setData(b); storeBundle(b); renderBadge(); renderTickerList(); renderAll();
+    var n = Object.keys(got.bars).length;
+    return "Loaded " + count(n, "ticker") + ", as of " + b.asOf + "." +
+      (gone.length ? " Not loaded: " + gone.map(function (t) { return t + " (" + why[t] + ")"; }).join(", ") + "." : "") +
+      (kept.length ? " Older prices kept: " + kept.map(function (t) { return t + " from " + b.tickers[t].date + " (" + why[t] + ")"; }).join(", ") + "." : "") +
+      (got.noDivs ? " " + PP.name + " didn't send dividends, so past returns leave them out." : "");
+  }
+  function bindPrices() {
+    $("get-prices").addEventListener("click", function () {
+      pr.open = !pr.open; pr.armed = false; if (!pr.run) pricesMsg(""); renderPrices();
+      if (pr.open && !pr.run) openPrices().then(function () { if (pr.open) renderPrices(); });
+    });
+    var el = $("pp-body"), typed = function () { return state.prices || (state.prices = { sectors: {}, funds: {}, extra: [] }); };
+    el.addEventListener("click", function (e) {
+      if (e.target.id === "pp-go") getPrices(); else if (e.target.id === "pp-stop") { stopPrices(); $("pp-prog").textContent = "Stopping"; }
+      else if (e.target.id === "pp-forget") { stopPrices(); lsDel(PKEY); renderPrices(); pricesMsg("Key forgotten. The prices you loaded stay."); if ($("pp-key")) $("pp-key").focus(); }
+    });
+    el.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.id === "pp-key") getPrices(); });
+    el.addEventListener("change", function (e) {
+      var x = e.target, t = x.getAttribute("data-t");
+      if (x.id === "pp-extra") {
+        var held = heldTickers(), seen = {}; x.value.toUpperCase().split(/[\s,;]+/).forEach(function (v) { if (v && v !== "SPY" && held.indexOf(v) < 0) seen[v] = 1; });
+        typed().extra = Object.keys(seen); x.defaultValue = x.value; saveState(); renderPrices();
+      } else if (x.classList.contains("pp-sec")) { if (x.value) typed().sectors[t] = x.value; else delete typed().sectors[t]; applySectors(); saveState(); renderAll(true); }
+      else if (x.classList.contains("pp-fund")) { if (x.checked) typed().funds[t] = true; else delete typed().funds[t]; applySectors(); saveState(); renderAll(true); }
+    });
+  }
+
   /* ============ filing metrics and thesis rules ============ */
   var METRICS = [
     { k: "gm", label: "Gross margin", unit: "%" }, { k: "opMargin", label: "Operating margin", unit: "%" },
@@ -376,12 +523,12 @@
   function mval(q, def) { var v = q && q.m ? q.m[def.k] : null; return v == null ? null : (def.unit === "%" ? v * 100 : v); }
   function fmtM(v, def) { return v == null ? "n/a" : (def.unit === "%" ? v.toFixed(1) + "%" : def.unit === "x" ? v.toFixed(2) + "x" : v.toFixed(0) + " days"); }
   function money(n) { if (n == null) return "n/a"; var a = Math.abs(n), s = n < 0 ? "-" : ""; return a >= 1e9 ? s + "$" + (a / 1e9).toFixed(1) + "B" : a >= 1e6 ? s + "$" + (a / 1e6).toFixed(0) + "M" : s + "$" + a.toFixed(0); }
-  /* A fund, by any of: it is in etf-holdings.json, it has a typed sector split, its name has the whole word ETF (the
-     test fetch_etf_holdings.py uses, so Netflix is not one), or its sector is one no company is in (GLD's name has no ETF). */
+  /* A fund, by any of: it is in etf-holdings.json, it has a typed sector split, it was ticked as a fund in the
+     Get real prices panel, its name has the whole word ETF (the test fetch_etf_holdings.py uses, so Netflix is not one), or its sector is one no company is in (GLD's name has no ETF). */
   var FUND_SECTORS = ["Bonds", "Broad Index", "Commodities"];
   function isFund(t, splits) {
     var own = function (o) { return !!o && Object.prototype.hasOwnProperty.call(o, t); }, c = DATA && own(DATA.tickers) ? DATA.tickers[t] : null;
-    return own(ETF && ETF.funds) || own(splits) || !!c && (/\bETF\b/i.test(c.name || "") || FUND_SECTORS.indexOf(c.sector) >= 0);
+    return own(ETF && ETF.funds) || own(splits) || !!c && (!!c.fund || /\bETF\b/i.test(c.name || "") || FUND_SECTORS.indexOf(c.sector) >= 0);
   }
   function companyFor(t) { return FIL && FIL.companies ? FIL.companies[t] || null : null; }
   /* A rule is tripped when its test has held for the last n quarters in a row. */
@@ -636,7 +783,7 @@
       });
       co.flags.forEach(function (f) { flags.push({ lvl: f.lvl === "info" ? "info" : "warn", k: "filing", t: r.t, msg: r.t + ": " + f.msg }); });
     });
-    stocks.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. Add it to watchlist.csv, or enter a price override." }); });
+    stocks.forEach(function (r) { if (!r.hasData && r.t) flags.push({ lvl: "warn", k: "nodata", t: r.t, msg: r.t + " has no price data. " + (fromFile() ? "Add it to watchlist.csv" : "Use Get real prices at the top of the page") + ", or enter a price override." }); });
     return { rows: rows, stocks: stocks, total: total, invested: invested, sectors: sectors, pv: pv, assumed: assumed, flags: flags, pairs: pairs, sectorDrift: sectorDrift, sectorTgt: sectorTgt, clusters: clusters, effN: effN, base: base, margin: margin, through: through, splits: splits || {} };
   }
   /* stress (0 to 1) moves every pairwise correlation that far toward 1: rho' = rho + stress x (1 - rho). */
@@ -1115,7 +1262,7 @@
       (r.short && vol != null ? '<p class="small-note">' + esc(t) + "'s figures use " + pct(vol, 0) + " volatility from " + r.n + " days since listing, so treat them as rough.</p>" : "") + tcTaxHtml(t, a, e0) +
       '<div class="table-scroll"><table class="tc-pos-table"><thead><tr><th>' + esc(t) + '</th><th class="num">As held</th><th class="num">After the change</th><th>Mark</th></tr></thead><tbody>' +
       rows.map(function (x) { return '<tr data-k="' + x[0] + '"><th scope="row">' + esc(x[1]) + '</th><td class="num before">' + esc(x[2]) + '</td><td class="num after">' + esc(x[3]) + '</td><td class="mark ' + tcMarkCls(x[4]) + '">' + x[4] + "</td></tr>"; }).join("") + "</tbody></table></div>";
-    if (vol == null) return h + '<p class="small-note">' + esc(t) + " is not in your price data, so there are no scenarios. Add it to watchlist.local.csv and run fetch_data.py.</p></div>";
+    if (vol == null) return h + '<p class="small-note">' + esc(t) + " is not in your price data, so there are no scenarios. " + (fromFile() ? "Add it to watchlist.local.csv and run fetch_data.py." : "Add it under Get real prices at the top of the page.") + "</p></div>";
     var basis0 = sh0 * c0, sc = scenarios(P, vol, mo, tc.dr);
     if (r.maxdd != null) sc.push(["stress", "Stress", "today's price less the past year's largest fall, " + pct(-r.maxdd, 0), P * (1 + r.maxdd)]);
     var cl = function (v) { return v < -0.5 ? "neg" : v > 0.5 ? "pos" : ""; };
@@ -2464,7 +2611,7 @@
     var cash = +num(S.cash);
     return { error: null, saved: typeof b.saved === "string" && isFinite(Date.parse(b.saved)) ? localDay(new Date(b.saved)) : null,
       state: { holdings: holdings, cash: cash, limits: limits, pick: S.pick == null || S.pick === "" ? "" : /^\d+$/.test(S.pick) && +S.pick < holdings.length ? String(S.pick) : "0",
-        hidden: Array.isArray(S.hidden) ? S.hidden.filter(function (t) { return keep(typeof t === "string", true, false); }) : [], strategy: st, margin: m, setup: setupOf(S.setup) },
+        hidden: Array.isArray(S.hidden) ? S.hidden.filter(function (t) { return keep(typeof t === "string", true, false); }) : [], strategy: st, margin: m, setup: setupOf(S.setup), prices: pricesOf(S.prices, function () { dropped++; }) },
       journal: objs(b.journal).map(function (x) { return { d: str(x.d), t: str(x.t), a: str(x.a), p: x.p == null ? null : keep(isNum(x.p), +x.p, null), w: str(x.w), c: keep(isNum(x.c) && +x.c <= 100, +x.c, 0) }; }),
       dropped: dropped };
   }
@@ -2487,13 +2634,13 @@
   }
   function undoRestore() {
     if (typedNow() !== rsUndo.after && !rsUndo.armed) { rsUndo.armed = true; renderImport(); return; }
-    var b = JSON.parse(rsUndo.before); rsUndo = null; state.setup = undefined; Object.assign(state, b.state); saveState(); saveJournal(b.journal);
+    var b = JSON.parse(rsUndo.before); rsUndo = null; state.setup = state.prices = undefined; Object.assign(state, b.state); saveState(); saveJournal(b.journal);
     showState(); toast("Restore undone.");
   }
   /* The saved data was replaced: refill every box, and forget whatever pointed at the old holdings. */
   function showState() {
     tc.rows = [tcBlank()]; tc.bad = []; tc.sig = null; wi.key = pl.key = ""; pw.ov = {}; pw.tgt = ""; path = []; current = "start";
-    startMonths(); renderSetup(); fillInputs(); renderStrategy(); renderSplits(); renderWatchPicker(true); renderAll(); renderJournal(); renderImport();
+    applySectors(); startMonths(); renderSetup(); fillInputs(); renderStrategy(); renderSplits(); renderWatchPicker(true); renderAll(); renderJournal(); renderImport();
   }
   function renderRestore(el) {
     if (!rs) {
@@ -2528,6 +2675,7 @@
     renderBalance(); renderLenses(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
     if (im || rs) renderImport();
+    if (pr.open) renderPrices();
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
   }
@@ -2604,7 +2752,7 @@
     $("add-row").addEventListener("click", function () { state.holdings.push({ t: "", sh: "", cost: "", acq: "", acct: "taxable", ovr: "", role: "", tgtLo: "", tgtHi: "" }); saveState(); renderAll(); });
     $("load-example").addEventListener("click", loadExample);
     $("data-file").addEventListener("change", function (e) { Array.prototype.forEach.call(e.target.files, importBundle); e.target.value = ""; });
-    $("data-reset").addEventListener("click", function () { Promise.all([clearBundle(), clearFilings(), clearEtf()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings(), loadEtf()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
+    $("data-reset").addEventListener("click", function () { stopPrices(); Promise.all([clearBundle(), clearPart(), clearFilings(), clearEtf()]).then(function () { return Promise.all([getJSON("data/demo.json").then(setData), loadFilings(), loadEtf()]); }).then(function () { renderBadge(); renderTickerList(); renderAll(); toast("Back to demo data."); }); });
     $("export-csv").addEventListener("click", exportCSV);
     $("save-backup").addEventListener("click", saveBackup);
     $("restore-file").addEventListener("change", function (e) { if (e.target.files[0]) openBackup(e.target.files[0]); e.target.value = ""; });
@@ -2626,7 +2774,7 @@
   }
 
   window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens, planImport: planImport, mergeImport: mergeImport, makeBackup: makeBackup, readBackup: readBackup };
-  loadState(); startMonths();
+  loadState(); startMonths(); bindPrices();
   bindSetup(); renderSetup(); bindLimits();
   bindStrategy(); bindSplits();
   Promise.all([loadData(), loadFilings(), loadEtf()]).then(function () {
