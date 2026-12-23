@@ -47,6 +47,7 @@ let browser, base;
 async function ready(page) { await page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0 && document.querySelector("#tc-rows")); }
 async function open(state, o) {
   const page = await (await browser.newContext(Object.assign({ viewport: { width: 1280, height: 1000 } }, o))).newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = []; page.on("pageerror", (e) => page.errs.push(e.message)); page.setDefaultTimeout(4000);
   await page.goto(base);
   if (state) { await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(state)]); await page.reload(); }

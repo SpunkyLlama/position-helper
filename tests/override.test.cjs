@@ -45,6 +45,7 @@ async function section(name, fn) {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   const errs = [];
   page.on("pageerror", (e) => errs.push(e.message));
   page.setDefaultTimeout(5000);

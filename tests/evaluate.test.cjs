@@ -59,6 +59,7 @@ const LIMITS = { maxStock: 10, maxSector: 30, maxCorr: 0.8, volBudget: 20, ddBud
 async function fresh(browser, base) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   await page.goto(base);

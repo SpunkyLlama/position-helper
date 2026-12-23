@@ -3,7 +3,7 @@
 A static web app (GitHub Pages). Prices come from your own free Massive key in the browser, or from a local Python script.
 
 - **Decide**: a decision tree for a stock you own, with the arithmetic for your position. The app works out for itself whether your limits have room for more, and says Add only when at least one whole share fits and no limit that stock counts toward is broken.
-- **Portfolio**: your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it. Each position can also carry a role (core, growth, income, diversifier or speculative) and a target weight range.
+- **Portfolio** opens with a summary: how many limits are broken and which is furthest over, then a bar for each stock and sector. Holdings, Test changes, limits and the rest are sections below that you open when you need them. It checks your holdings against limits you set: per stock, per sector, pair correlation, portfolio volatility, per-stock drawdown. Each position takes shares or a market value, and shows average daily volume and your position as a share of it. Each position can also carry a role (core, growth, income, diversifier or speculative) and a target weight range.
 - **Strategy** (Portfolio tab): your horizon and target ranges per sector. Targets are your plan, limits are your hard rules: drift from a target is listed under "Against your targets" in the Balance check, apart from the limit flags. The horizon sets where Test changes, What if and Compare plans open: 6 months for short term, 36 for long term, 12 when not chosen. You can change the months each time.
 - **Definitions**: a ? icon beside each limit, margin input, Balance figure, target, role and what-if slider shows what the term means, a worked example, and what it is for when you plan. Hover or focus it to read; click or tap to pin it; Escape closes. **Terms used in this app**, at the bottom of the Portfolio tab, lists them all.
 - **Margin** (Portfolio tab: margin loan, maintenance % (30 unless you change it), optional interest rate): with a loan, every weight, limit and target is a share of your equity (holdings + cash − loan), so weights add up to more than 100%. The Balance check shows equity, leverage, the cushion before a margin call, the market fall that would bring one (also as an S&P 500 fall, using your holdings' beta), the fall in one sector alone that would, and the interest a year. The call math uses taxable holdings only (an IRA cannot be margined), and cash offsets the loan. It assumes one maintenance rate and no forced sales, so treat it as a best case. Add shares and the ladder can borrow on margin, and warn when a buy would break Reg T's 50% initial requirement. The Portfolio what if shows equity before and after, and flags a scenario that brings a margin call.
@@ -39,7 +39,7 @@ Prices are end of day, up to yesterday. Company filings and fund holdings still 
 1. `pip install -r requirements.txt`
 2. Copy `watchlist.csv` to `watchlist.local.csv` (git-ignored) and edit it: ticker, sector, name. Sector is hand-tagged and drives the sector limit. Put your real holdings in with your candidates.
 3. `python scripts/fetch_data.py` writes `out/market-data.json`. Run it again whenever you want fresh end-of-day prices (a Windows Task Scheduler or cron entry works).
-4. Open the app, click **Load market data**, and pick that file. The browser keeps it until you replace it.
+4. Open the app, open **Prices and data** near the bottom, click **Load market data**, and pick that file. The browser keeps it until you replace it.
 
 Until you load a bundle the app shows synthetic demo data under a red banner. Refresh the demo with `python scripts/fetch_data.py --demo --out docs/data/demo.json`.
 
@@ -79,7 +79,7 @@ The repo ships a sample of real SEC data for AAPL, MSFT, NVDA and JPM so the fil
 
 A browser with nothing saved shows a **Set your rules** card on the Portfolio tab: the five balance limits, the maintenance rate and the horizon. The numbers filled in are a starting point, not advice.
 
-- **Use these numbers** saves them. Change them any time under Balance limits, Holdings and Strategy.
+- **Use these numbers** saves them. Change them any time under Limits and strategy (the maintenance rate is under Holdings).
 - **Skip for now** leaves the starting numbers on. Every check still runs, but messages say "the starting 10% per-stock limit" instead of "your", until you press "These are my limits" or change a limit.
 - Data saved before this step, and older backups, count as confirmed.
 - Past 12 months, the ranges stretch one year of price history, so treat them as rough.

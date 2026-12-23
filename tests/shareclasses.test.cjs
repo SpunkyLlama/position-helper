@@ -59,6 +59,7 @@ async function section(name, fn) {
 async function open(browser, base, holdings, limits, extra, files) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   page.setDefaultTimeout(5000);

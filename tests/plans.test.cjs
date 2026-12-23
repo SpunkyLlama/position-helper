@@ -56,6 +56,7 @@ async function open(holdings, o) {
   o = o || {};
   const ctx = await browser.newContext({ viewport: o.viewport || { width: 1280, height: 1000 } });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   page.setDefaultTimeout(4000);

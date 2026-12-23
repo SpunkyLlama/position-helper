@@ -80,6 +80,7 @@ async function fast(page) {
 }
 async function open(state, o) {
   const page = await (await browser.newContext(Object.assign({ viewport: { width: 1280, height: 1000 } }, o))).newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = []; page.on("pageerror", (e) => page.errs.push(e.message)); page.setDefaultTimeout(4000);
   await page.clock.install({ time: new Date("2026-12-23T15:00:00Z") });
   await provider(page);

@@ -56,6 +56,7 @@ async function open(browser, base, opts) {
   // Reduced motion: .btn fades its colors over 0.12s, so contrast measured right after a theme switch could catch it mid-fade.
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, colorScheme: opts.scheme, reducedMotion: "reduce" });
   const page = await ctx.newPage();
+  await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
   page.errs = [];
   page.on("pageerror", (e) => page.errs.push(e.message));
   await page.goto(base);
@@ -102,6 +103,7 @@ async function auditAllTabs(page) {
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, colorScheme: "dark", reducedMotion: "reduce" });
     const page = await ctx.newPage(), wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.querySelectorAll("details.sec").forEach((d) => { d.open = true; })));   // sections start closed: see summary.test.cjs
     await page.goto(base);
     await page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0);
     let over = await wide();
