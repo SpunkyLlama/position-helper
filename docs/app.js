@@ -2545,6 +2545,7 @@
   }
   var im = null, imUndo = null;   // the open import preview, and what Undo import puts back
   var rs = null, rsUndo = null;   // the same for a backup: at most one of the two previews is open
+  var exAsk = false, exWait = false, started = false;   // Load example: its question is open, it was pressed before the prices came, they came
   function importCSV(file) {
     var fr = new FileReader();
     fr.onload = function () { var bad = importText(file.name, String(fr.result), false); if (bad) toast(bad); };
@@ -2554,7 +2555,7 @@
   function importText(name, text, look) {
     var p = planImport(state.holdings, text);
     if (p.error) return p.error;
-    im = { name: name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = rs = rsUndo = null;
+    im = { name: name, text: text, map: p.map, picks: {}, off: {}, rm: {}, plan: p }; imUndo = rs = rsUndo = null; exAsk = false;
     if (!look && !state.holdings.length && p.own && !p.skipped.length && p.add.length) {
       state.holdings = mergeImport([], p).map(function (x) { return x[1]; }); im = null; renderImport(); saveState(); renderAll();
       toast("Imported " + p.add.length + " holdings." + (p.badRole ? " " + p.badRole + (p.badRole === 1 ? " role was" : " roles were") + " not one of core, growth, income, diversifier or speculative, so " + (p.badRole === 1 ? "it was" : "they were") + " left blank." : ""));
@@ -2590,12 +2591,14 @@
     toast("Imported " + name + ": " + n + " updated, " + (list.length - kept) + " added, " + (old.length - kept) + " removed.");
   }
   function undoImport() {
+    if (imUndo.example) { undoExample(); return; }
     if (JSON.stringify(state.holdings) !== imUndo.after && !imUndo.armed) { imUndo.armed = true; renderImport(); return; }
     state.holdings = JSON.parse(imUndo.before.holdings); state.pick = imUndo.before.pick; imUndo = null;
     saveState(); renderAll(); renderImport(); toast("Import undone.");
   }
   function renderImport() {
     var el = $("import-box");
+    if (exAsk || (imUndo && imUndo.example && !im && !rs)) { renderExample(el); return; }
     if (rs || rsUndo) { renderRestore(el); return; }
     if (!im) {
       el.innerHTML = !imUndo ? "" : '<div class="im-done"><p class="small-note">' + esc(imUndo.armed ? "You've edited your holdings since this import. Undo drops those edits too." : "Imported " + imUndo.name + ".") + '</p><button class="btn ghost small" id="im-undo" type="button">' + (imUndo.armed ? "Undo anyway" : "Undo import") + "</button></div>";
@@ -2658,7 +2661,8 @@
     el.addEventListener("click", function (e) {
       var id = e.target.id;
       if (id === "im-apply") applyImport(); else if (id === "im-cancel") { im = null; renderImport(); } else if (id === "im-undo") undoImport();
-      else if (id === "rs-apply") applyRestore(); else if (id === "rs-cancel") { rs = null; renderImport(); } else if (id === "rs-undo") undoRestore(); else if (id === "rs-save") saveBackup();
+      else if (id === "rs-apply") applyRestore(); else if (id === "rs-cancel") { rs = null; renderImport(); } else if (id === "rs-undo") undoRestore(); else if (id === "rs-save" || id === "ex-save") saveBackup();
+      else if (id === "ex-apply") applyExample(); else if (id === "ex-cancel") { exAsk = false; renderImport(); $("load-example").focus(); } else if (id === "ex-undo") undoExample();
     });
   }
   /* Backup: everything you typed, in one file. Prices, filings and fund holdings are not in it.
@@ -2725,7 +2729,7 @@
     fr.onload = function () {
       var d = readBackup(fr.result);
       if (d.error) { toast(d.error); return; }
-      im = null; rs = { name: file.name, d: d }; renderImport(); $("import-box").scrollIntoView({ block: "nearest" });
+      im = null; exAsk = false; rs = { name: file.name, d: d }; renderImport(); $("import-box").scrollIntoView({ block: "nearest" });
     };
     fr.readAsText(file);
   }
@@ -2765,19 +2769,58 @@
       (d.dropped ? '<li class="warn">' + count(d.dropped, "value") + " in the file could not be read and will be left out.</li>" : "") + "</ul>" +
       '<div class="row-actions"><button class="btn small" id="rs-apply" type="button">Restore</button>' + (had ? '<button class="btn ghost small" id="rs-save" type="button">Save backup first</button>' : "") + '<button class="btn ghost small" id="rs-cancel" type="button">Cancel</button></div>';
   }
+  /* The example replaces holdings and cash, and nothing else. If there are any, it asks first, in the same box as the import
+     and restore previews, and Undo puts them back. */
+  function exampleRows() {
+    var have = DATA ? DATA.tickers : {}, y = new Date(); y.setFullYear(y.getFullYear() - 1); y.setDate(y.getDate() - 30);
+    return [["AAPL", 40, 150], ["MSFT", 25, 300], ["NVDA", 30, 90], ["JPM", 40, 140], ["XOM", 60, 95], ["AGG", 80, 98]].filter(function (r) { return Object.prototype.hasOwnProperty.call(have, r[0]); })
+      .map(function (r) { return { t: r[0], sh: r[1], cost: r[2], acq: y.toISOString().slice(0, 10), acct: "taxable", ovr: "" }; });
+  }
+  function exNow() { return JSON.stringify([state.holdings, state.cash]); }
+  /* What the example would replace, in words, or "" when there is nothing. An empty row from Add holding is not a holding. */
+  function exLoses(holdings, cash) {
+    var n = holdings.filter(function (h) { return h.t || +h.sh || +h.cost || +h.ovr; }).length;
+    return [n ? count(n, "holding") : "", +cash > 0 ? usd2(+cash) + " in cash" : ""].filter(Boolean).join(" and ");
+  }
   function loadExample() {
-    var have = DATA ? Object.keys(DATA.tickers) : [], pick = function (t) { return have.indexOf(t) >= 0; }, ex = [["AAPL", 40, 150], ["MSFT", 25, 300], ["NVDA", 30, 90], ["JPM", 40, 140], ["XOM", 60, 95], ["AGG", 80, 98]].filter(function (r) { return pick(r[0]); });
-    if (!ex.length) { toast("Load market data first."); return; }
-    var y = new Date(); y.setFullYear(y.getFullYear() - 1); y.setDate(y.getDate() - 30);
-    state.holdings = ex.map(function (r) { return { t: r[0], sh: r[1], cost: r[2], acq: y.toISOString().slice(0, 10), acct: "taxable", ovr: "" }; });
-    state.cash = 5000; $("cash").value = 5000; saveState(); renderAll(); toast("Example loaded. These are made-up positions.");
+    if (!started) { exWait = true; toast("Still loading prices. The example comes right after."); return; }
+    if (!exampleRows().length) { toast("Load market data first."); return; }
+    if (imUndo && imUndo.example && exNow() === imUndo.after) { toast("The example is already loaded."); return; }
+    if (!exLoses(state.holdings, state.cash)) { applyExample(); return; }
+    exAsk = true; im = rs = null; renderImport(); $("import-box").scrollIntoView({ block: "nearest" }); $("ex-cancel").focus();
+  }
+  function applyExample() {
+    // Loaded over an edited example, Undo still goes back to the real holdings.
+    var lost = exLoses(state.holdings, state.cash), old = imUndo && imUndo.example ? imUndo.before : { holdings: JSON.stringify(state.holdings), cash: state.cash, pick: state.pick };
+    exAsk = false; state.holdings = exampleRows(); state.cash = 5000; state.pick = "0";
+    if (lost) { rsUndo = null; imUndo = { example: true, before: old, after: exNow(), armed: false }; }
+    showExample("Example loaded. These are made-up positions."); if (lost) $("ex-undo").focus();
+  }
+  function undoExample() {
+    if (exNow() !== imUndo.after && !imUndo.armed) { imUndo.armed = true; renderImport(); $("ex-undo").focus(); return; }
+    var b = imUndo.before; imUndo = null; state.holdings = JSON.parse(b.holdings); state.cash = b.cash; state.pick = b.pick;
+    showExample("Example removed. Your own numbers are back."); $("load-example").focus();
+  }
+  function showExample(msg) { path = []; current = "start"; $("cash").value = state.cash; saveState(); renderAll(); renderImport(); toast(msg); }
+  function renderExample(el) {
+    if (!exAsk) {
+      el.innerHTML = '<div class="im-done"><p class="small-note">' + esc(imUndo.armed ? "You've edited your holdings or cash since the example was loaded. Undo drops those edits too."
+        : "This is the example. Your own " + exLoses(JSON.parse(imUndo.before.holdings), imUndo.before.cash) + " can be put back until you reload or close this page.") + '</p><button class="btn ghost small" id="ex-undo" type="button">' + (imUndo.armed ? "Undo anyway" : "Undo example") + "</button></div>";
+      return;
+    }
+    // Leaving a box you just changed redraws the page. The buttons stay as they are, so a click on one is not lost.
+    var lost = exLoses(state.holdings, state.cash) || "empty portfolio";
+    if ($("ex-lost")) { $("ex-lost").textContent = lost; return; }
+    el.innerHTML = '<h3>Replace your holdings with the example?</h3><p class="small-note">Your <span id="ex-lost">' + esc(lost) + "</span> would be replaced by made-up positions. Kill rules, roles and targets set on a holding go with it. Your limits, sector targets and journal stay.</p>" +
+      '<ul class="flags"><li class="warn">Undo works until you reload or close this page. A backup file lasts longer.</li></ul>' +
+      '<div class="row-actions"><button class="btn small" id="ex-apply" type="button">Replace with the example</button><button class="btn ghost small" id="ex-save" type="button">Save backup first</button><button class="btn ghost small" id="ex-cancel" type="button">Cancel</button></div>';
   }
 
   /* ============ wiring ============ */
   function renderAll(skipHoldings) {
     renderBalance(); renderLenses(); renderPStats(); renderPWhatIf(); renderStPick(); renderSpPick(); tcRefresh();
     if (!skipHoldings) renderHoldings(); else { /* values update on next full render; refresh just numbers */ renderHoldingsValues(); }
-    if (im || rs) renderImport();
+    if (im || rs || exAsk) renderImport();
     if (pr.open) renderPrices();
     if (!$("p-decide").hidden) renderDecide();
     if (!$("p-screen").hidden) renderScreen();
@@ -2884,5 +2927,6 @@
     bindTips(); bindChanges(); bindGuide();
     renderBadge(); renderTickerList(); renderHoldings(); renderStrategy(); renderBalance(); renderLenses(); renderPStats(); renderPWhatIf();
     showTab(location.hash.slice(1));
+    started = true; if (exWait) loadExample();
   });
 })();

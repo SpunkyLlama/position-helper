@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #63 are on `main`. With the Decide fix below, all 33 browser suites (1,607 checks) and 3
+As of 2026-12-23: #59 to #64 are on `main`. With the Load example fix below, all 34 browser suites (1,653 checks) and 3
 Python tests pass, and CI runs them on every PR. Now: the real-data shakedown, step 9e.
 
 ## How the work runs
@@ -129,6 +129,9 @@ Plan approved by the owner, 2026-12-23. One PR per bug found: a red test, then t
 - [x] Found while trying the app as a new user: the Decide tree asked whether the limits had room and believed the answer, so
       a stock at 24% of a 10% limit could get Add. The app now answers it (`addCheck()` in `docs/app.js`), and says "Do not
       add" when a whole share doesn't fit or a limit that stock counts toward is broken. Tests: `tests/addroom.test.cjs`.
+- [x] Found while checking that fix live: Load example replaced saved holdings and cash in one click, with no question and no
+      Undo. It now asks first when there is something to lose, and Undo example puts it back (`loadExample()` in
+      `docs/app.js`). Pressed while prices are loading, it waits for them. Tests: `tests/example.test.cjs`.
 - [ ] Owner, on the live site: save a backup, get real prices, compare with the broker, restore in a private window, and
       refresh a day or more later.
 
