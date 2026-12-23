@@ -4,8 +4,8 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: `main` at `b21b29d` (#57). All 30 browser suites (1,424 checks) and 3 Python tests pass, and CI runs
-them on every PR.
+As of 2026-12-23: 9c (#58) is on `main`. All 31 browser suites (1,480 checks) and 3 Python tests pass, and CI runs
+them on every PR. Now: the real-data shakedown, step 9e.
 
 ## How the work runs
 
@@ -45,8 +45,9 @@ them on every PR.
 | 8 | First-run step: limits, maintenance, horizon, with neutral starting values | G4 | low | 3b | Done: #54, setup card, "the starting" limits until confirmed, horizon sets the starting months |
 | 9a | Get real prices in the browser with your own Massive key | G4 | high | 8 | Done: #55, `docs/prices.js`, same figures as `fetch_data.py` |
 | 9b | Quick refresh: only the days that are missing | G4 | medium | 9a | Done: #57, `PRICES.plan()` and the quick part of `PRICES.load()` |
-| 9c | Holdings guide: a prompt for people whose AI app is connected to Robinhood, CSV for the rest | G4 | low | 9a | Built: `#guide`, `GUIDE_PROMPT`; untried with a real Robinhood connection |
+| 9c | Holdings guide: a prompt for people whose AI app is connected to Robinhood, CSV for the rest | G4 | low | 9a | Done: #58, `#guide`, `GUIDE_PROMPT`; untried with a real Robinhood connection |
 | 9d | Test whether a small Supabase server could make a Connect button work. No app change | G4 | medium | 9c | Done, dropped by the owner (2026-12-23): it works, but isn't worth it. See 9d below |
+| 9e | Real-data shakedown: a rehearsal at 40 tickers with real prices, then the owner's own portfolio on the live site. Fixes only, no new features | G4 | medium | 9b, 9c | In progress, see 9e below |
 | 10 | Options exposure (covered calls, protective puts) | G1 | high | 9 | Later, only if wanted |
 
 ## Tasks
@@ -113,6 +114,23 @@ them on every PR.
 - [x] If it ever comes back: SnapTrade lists Robinhood as read-only, and is free for one user's own accounts. Supabase's gateway lets any
       website call a function whatever the function's own CORS header says, so the function must check Origin itself.
 
+### 9e: Real-data shakedown (in progress)
+
+Plan approved by the owner, 2026-12-23. One PR per bug found: a red test, then the fix.
+
+- [x] Look at every tab on screen with 42 holdings, light and dark, at 1280px and 390px. The latest-close note and the ETF
+      splits panel look right. Found: on a phone the Screen tab was far wider than the screen. Fixed, with a check for
+      each tab.
+- [ ] Rehearse a 40-ticker load, a quick refresh, and backup and restore, with real prices and made-up holdings.
+- [ ] Owner, on the live site: save a backup, get real prices, compare with the broker, restore in a private window, and
+      refresh a day or more later.
+
+### Filings without Python: not directly from the browser
+
+Checked 2026-12-23, response headers only. The SEC's `companyfacts`, `companyconcept` and ticker-list addresses send no
+`access-control-allow-origin`, so a page can't read them; `submissions` does. Massive's financials need a paid plan. The
+route left is a scheduled GitHub job that publishes the figures for a public ticker list with the site. Not approved.
+
 ### Open questions and loose ends
 
 - [ ] With an import or restore preview open, clicking Apply straight from a holdings, cash or limit box you just
@@ -126,8 +144,7 @@ them on every PR.
 - [ ] Options delta: back it out of the premium, or have the user type it. Decide when step 10 starts.
 - [x] ETF sector splits and sector targets are not in the holdings CSV. Owner decided (2026-12-22): keep the CSV a
       clean table and put them in a separate backup file (step 6).
-- [ ] Look at the latest-close note and the ETF splits panel on screen, in light and dark mode. The tests check
-      only the DOM and text.
+- [x] Look at the latest-close note and the ETF splits panel on screen, in light and dark mode: done in 9e.
 - [ ] Delete the merged local branches `claude/etf-sector-split` and `claude/override-close-note` when the owner
       says so.
 - [ ] Delete these remote branches on GitHub (owner; cloud sessions get 403). Each is merged, or its content is
