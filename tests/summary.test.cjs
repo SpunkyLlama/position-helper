@@ -56,7 +56,7 @@ async function open(state, o) {
 const done = async (name, page) => { check(name + ": no page errors", !page.errs.length, page.errs.join("; ")); await page.context().close(); };
 const section = async (name, fn) => { try { await fn(); } catch (e) { check(name, false, "stopped: " + String(e.message).split("\n")[0]); } };
 const sum = (page) => page.innerText("#summary");
-const head = (page) => page.innerText("#summary h2");
+const head = (page) => page.innerText("#sum-h");
 const saved = (page) => page.evaluate((k) => localStorage.getItem(k), KEY);
 const opened = (page) => page.$$eval("details.sec", (l) => l.filter((d) => d.open).map((d) => d.id));
 const top = async (page, sel) => { const b = await page.locator(sel).first().boundingBox(); return b ? Math.round(b.y) : null; };
@@ -119,7 +119,7 @@ const flat = (page) => page.evaluate(() => document.documentElement.scrollWidth 
   job("the order of things", async () => {
     for (const [name, o, max] of [["desktop", {}, 640], ["phone", { viewport: { width: 390, height: 664 } }, 664]]) {
       const page = await open(st(TWO), o), y = {};
-      for (const k of ["#summary h2", "#balance .bars", "#sec-holdings", "#sec-changes", "#sec-limits"]) y[k] = await top(page, k);
+      for (const k of ["#sum-h", "#balance .bars", "#sec-holdings", "#sec-changes", "#sec-limits"]) y[k] = await top(page, k);
       const v = Object.values(y); check(name + ": summary, bars, Holdings, Test changes, limits", v.every((x) => x != null) && v.every((x, i) => !i || x > v[i - 1]), JSON.stringify(y));
       check(name + ": the bars start on the first screen", y["#balance .bars"] < max, "at " + y["#balance .bars"]);
       check(name + ": no sideways page scroll", await flat(page), ""); not(name + ": no script names on it", await page.innerText("body"), /\.py\b|scripts\//);
