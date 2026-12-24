@@ -66,8 +66,15 @@ p { margin: 0; } code { font-family: var(--f-mono); font-size: 13px; background:
 .band .btn { background: #fff; color: #0b3f48; border: 1px solid #fff; } .band .btn.ghost { background: transparent; color: #fff; border-color: #fff; }
 .band :focus-visible { outline-color: #fff; }
 #who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; } #who[hidden], #who [hidden] { display: none; }
-#who h2 { font-size: 26px; line-height: 1.15; min-width: 0; overflow-wrap: anywhere; } #who-edit { padding: 3px 10px; }
-#who-form { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; } #who-name { width: 240px; max-width: 100%; flex: 0 1 240px; }
+#who h2 { font-size: 26px; line-height: 1.15; min-width: 0; overflow-wrap: anywhere; } #who .btn { padding: 3px 10px; }
+.pf-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 12px 0 10px; } #who-err { color: var(--loss); font-size: 14px; } #who-err:empty { display: none; } #profile .row-actions { margin-top: 12px; }
+.rp-tick { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 12px; font-size: 14px; cursor: pointer; } .rp-tick input { width: auto; } #rp-h:focus { outline: none; } a.btn { text-decoration: none; } #rp-note { margin: 10px 0; }
+#rp-text { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 6px; font: 400 14px/1.55 var(--f-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Print or save as PDF: only the report, in black on white. */
+@media print {
+  .print-report .band, .print-report .wrap > :not(#p-portfolio), .print-report #p-portfolio > :not(#report), .print-report #report > :not(#rp-text) { display: none !important; }
+  body.print-report { background: #fff; } .print-report #report { border: 0; padding: 0; background: #fff; } .print-report #rp-text { border: 0; padding: 0; color: #000; }
+}
 #summary { display: flex; flex-wrap: wrap; gap: 6px 48px; align-items: flex-end; margin-top: 12px; padding: 14px 22px 18px; border: 1px solid rgba(255, 255, 255, .24); border-radius: 12px; background: rgba(255, 255, 255, .06); } #summary[hidden] { display: none; }
 #summary .sum-title { flex: 1 1 100%; font: 600 14px/1.4 var(--f-body); color: #b9d6db; }
 #sum-h { font-size: clamp(26px, 3vw, 34px); line-height: 1.06; letter-spacing: -.01em; } #sum-h:focus { outline: none; }
@@ -77,7 +84,7 @@ p { margin: 0; } code { font-family: var(--f-mono); font-size: 13px; background:
 .sum-fact dt, .sum-fact .sum-sub { font: 400 13px/1.5 var(--f-body); color: #b9d6db; } .sum-fact dd { margin: 0; font: 700 24px/1.25 var(--f-display); }
 /* On a phone the answer, the box and the first bar share the first screen. */
 @media (max-width: 560px) {
-  .band { padding-block: 8px 10px; } #how-open { order: 0; padding: 2px 9px; } .tab { padding-block: 8px; } .band-top .tabs { flex: 1 1 100%; } .who-row { margin-top: 8px; gap: 8px; } #who h2 { font-size: 20px; } #who-edit { padding: 1px 8px; } #who-name { flex: 1 1 130px; } #summary { margin-top: 8px; gap: 4px; padding: 8px 14px 10px; } #summary .sum-title { font-size: 12px; } #summary p { margin-top: 6px; font-size: 15px; line-height: 1.45; } #sum-h { font-size: 22px; }
+  .band { padding-block: 8px 10px; } #how-open { order: 0; padding: 2px 9px; } .tab { padding-block: 8px; } .band-top .tabs { flex: 1 1 100%; } .who-row { margin-top: 8px; gap: 8px; } #who h2 { font-size: 20px; } #who { gap: 6px 8px; } #who h2 { margin-right: 4px; } #who .btn { padding: 1px 8px; } #summary { margin-top: 8px; gap: 4px; padding: 8px 14px 10px; } #summary .sum-title { font-size: 12px; } #summary p { margin-top: 6px; font-size: 15px; line-height: 1.45; } #sum-h { font-size: 22px; }
   .sum-say, .sum-facts { flex: 1 1 100%; } .sum-facts { display: flex; justify-content: space-between; gap: 10px; padding-top: 6px; } .sum-fact dd { font-size: 20px; } .sum-fact dt, .sum-fact .sum-sub { font-size: 12px; } .sum-unit { display: none; }
   .band .data-row { gap: 8px; } .band .badge { padding: 4px 7px; }
   .wrap { gap: 10px; padding-top: 10px; } .wrap .tabpanel { gap: 10px; } .wrap .toast:empty { margin-bottom: -10px; }

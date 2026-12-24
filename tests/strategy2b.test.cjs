@@ -124,7 +124,7 @@ async function section(name, fn) {
   await section("strategy panel", async () => {
     const page = await open(browser, base, DRIFT);
     const hz = await page.$$eval("#horizon option", (os) => os.map((o) => o.value));
-    check("horizon: choices are not chosen, short, long", JSON.stringify(hz) === JSON.stringify(["", "short", "long"]), JSON.stringify(hz));
+    check("horizon: choices are not chosen, day, short, long", JSON.stringify(hz) === JSON.stringify(["", "day", "short", "long"]), JSON.stringify(hz));
     await page.selectOption("#horizon", "long");
     check("horizon: long is saved", (await saved(page)).strategy.horizon === "long", JSON.stringify((await saved(page)).strategy));
     await page.selectOption("#horizon", "");

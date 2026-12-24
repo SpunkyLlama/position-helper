@@ -2,7 +2,7 @@
    Run: node tests/name.test.cjs   (needs Playwright, npm i -D playwright; no network)
 
    THE CONTRACT (asked for by the owner, 2026-12-24)
-     The Portfolio tab is titled "<name>'s Portfolio", or "Your Portfolio" with no name. You type the name; the app never guesses one.
+     The Portfolio tab is titled "<name>'s Portfolio", or "Your Portfolio" with no name. You type the name under Profile; the app never guesses one.
      It is saved in this browser with everything else, goes into a backup file and comes back from one. Nothing else saved changes.
      A blank name removes it. It is text, never markup, and at most 40 characters.
      The summary is a box titled "Summary" that holds the headline, its lines and the three figures. An empty portfolio has no Summary title.
@@ -65,11 +65,11 @@ const flat = (page) => page.evaluate(() => document.documentElement.scrollWidth 
 
   job("the title", async () => {
     const page = await open(st(TWO)), before = await saved(page);
-    eq("no name yet", await who(page), "Your Portfolio"); eq("the button says what it does", await page.innerText("#who-edit"), "Add your name"); check("the box is closed", !(await page.isVisible("#who-name")), "");
-    await page.click("#who-edit"); check("the title and its button make way", !(await page.isVisible("#who-h")) && !(await page.isVisible("#who-edit")), ""); eq("the cursor is in the box", await page.evaluate(() => document.activeElement.id), "who-name");
+    eq("no name yet", await who(page), "Your Portfolio"); eq("the button says what it does", await page.innerText("#who-edit"), "Profile"); check("the box is closed", !(await page.isVisible("#who-name")), "");
+    await page.click("#who-edit"); eq("the cursor is in the box", await page.evaluate(() => document.activeElement.id), "who-name");
     await page.fill("#who-name", "Nobody"); await page.press("#who-name", "Escape"); eq("Escape changes nothing", [await who(page), await saved(page)], ["Your Portfolio", before]); eq("and the keyboard is back on the button", await page.evaluate(() => document.activeElement.id), "who-edit");
     await page.click("#who-edit"); eq("nor is it kept in the box", await page.inputValue("#who-name"), ""); await page.fill("#who-name", "  Chris "); await page.press("#who-name", "Enter");
-    eq("Enter saves it, trimmed", await who(page), "Chris's Portfolio"); eq("the button changes", await page.innerText("#who-edit"), "Edit name"); check("the box closes", !(await page.isVisible("#who-name")), "");
+    eq("Enter saves it, trimmed", await who(page), "Chris's Portfolio"); check("the box closes", !(await page.isVisible("#who-name")), "");
     const a = JSON.parse(await saved(page)), b = await page.evaluate((x) => { const P = window.PositionHelper, y = P.makeBackup(); y.state = JSON.parse(x); y.state.strategy.etfSplits = {}; return JSON.parse(JSON.stringify(P.readBackup(JSON.stringify(y)).state)); }, before); eq("only the name is added to what is saved", [a.name, Object.keys(a).filter((k) => k !== "name").map((k) => [k, a[k]])], ["Chris", Object.keys(b).map((k) => [k, b[k]])]);
     await page.reload(); await page.waitForSelector("#balance .bars"); eq("a reload keeps it", await who(page), "Chris's Portfolio");
     await page.click("#who-edit"); eq("editing starts from it", await page.inputValue("#who-name"), "Chris"); await page.click("#who-cancel"); eq("Cancel keeps it", await who(page), "Chris's Portfolio");
