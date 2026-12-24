@@ -18,7 +18,7 @@ A static web app (GitHub Pages). Prices come from your own free Massive key in t
 - **What if** (in the Decide tab): sliders for a target price and a horizon (the scenario table shows Today, Best, OK, Worst and your target), and an add-shares box, so you can see what a price or a purchase does to value, cost basis, weight, limits and estimated volatility.
 - **Descriptive stats**: min, max, median, mean and sample standard deviation for one stock's last year of prices, returns and volume (Decide), across your positions (Portfolio) and across the whole watchlist (Screen).
 
-Learning tool, not financial advice.
+Decision tool, not financial advice.
 
 ## Privacy and data licensing
 

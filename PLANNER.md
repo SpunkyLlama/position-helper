@@ -170,6 +170,9 @@ change no formula, no limit and nothing that is saved.
       `broadRoom()` in `docs/app.js`). Without the file nothing changes. Bond funds and SCHA ("Small Cap") keep the limit. The
       sector limit stays, with a prompt to type the split. Held stocks the file can't recognise are named (`blindTo()`, and
       `canMatch` in the file). Tests: `tests/broad.test.cjs`.
+- [x] Asked for by the owner (2026-12-24): the Portfolio tab is titled with the name you type ("Chris's Portfolio"), saved in
+      `state.name` and carried by backups; the summary sits in its own titled box; and the app calls itself a decision tool.
+      Tests: `tests/name.test.cjs`.
 - [ ] Not decided: "Acts like N holdings" still counts a broad fund as one holding.
 
 Left out: headlines. The owner reads the news elsewhere, and Massive's terms for showing it with a user's own key are unclear.

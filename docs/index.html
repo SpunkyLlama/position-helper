@@ -20,11 +20,18 @@
         <button role="tab" class="tab" data-tab="journal" id="t-journal" aria-controls="p-journal">Journal</button>
       </nav>
     </div>
-    <section id="summary" aria-label="Where you stand" hidden></section>
-    <div class="data-row">
-      <div id="data-badge" class="badge" role="status">Loading data…</div>
-      <button class="btn small" id="get-prices" type="button" aria-expanded="false" aria-controls="prices-panel">Get real prices</button>
+    <div class="who-row">
+      <div id="who" hidden>
+        <h2 id="who-h">Your Portfolio</h2>
+        <button class="btn ghost small" id="who-edit" type="button">Add your name</button>
+        <form id="who-form" hidden><label class="visually-hidden" for="who-name">Your name</label><input id="who-name" type="text" maxlength="40" autocomplete="given-name" placeholder="Your name"><button class="btn small" id="who-save" type="submit">Save</button><button class="btn ghost small" id="who-cancel" type="button">Cancel</button></form>
+      </div>
+      <div class="data-row">
+        <div id="data-badge" class="badge" role="status">Loading data…</div>
+        <button class="btn small" id="get-prices" type="button" aria-expanded="false" aria-controls="prices-panel">Get real prices</button>
+      </div>
     </div>
+    <section id="summary" aria-label="Where you stand" hidden></section>
   </div>
 </header>
 <div class="wrap">
@@ -52,7 +59,7 @@
         <li>The <span aria-hidden="true">?</span><span class="visually-hidden">question mark</span> icons explain a term, with an example.</li>
       </ul></div>
     </div>
-    <p class="small-note">A learning tool, not financial advice. It checks your rules. It does not predict prices.</p>
+    <p class="small-note">A decision tool, not financial advice. It checks your rules. It does not predict prices.</p>
   </section>
   <section id="prices-panel" class="panel" aria-label="Get real prices" hidden><div id="pp-body"></div><p id="pp-msg" class="small-note" role="status"></p></section>
   <div class="toast" id="toast" role="status"></div>
@@ -252,7 +259,7 @@
     <ul><li>Daily price swings, headlines without new numbers, social media sentiment, a stock "getting back to even," round-number price levels by themselves.</li></ul>
     <p class="small-note">Cadence: thesis metrics each quarter, size and valuation each month. Before any trade, finish this sentence: "I'm doing this because ___ changed." If the blank is "the price," wait.</p>
   </details>
-  <p class="disclaimer">Learning tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
+  <p class="disclaimer">Decision tool, not financial advice. It tests your reasoning against rules you set. It does not predict prices.</p>
 </div>
 <script src="lenses.js"></script>
 <script src="prices.js"></script>
