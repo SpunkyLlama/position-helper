@@ -43,7 +43,7 @@ except ImportError:
 SAMPLE = HERE / "nport-sample-spy.xml"
 HEADER = HERE / "nport-sample.hdr.sgml"
 FUNDS = {"SPY", "SCHA", "AGG", "TLT", "GLD", "RWX", "ICLN", "QTUM"}
-NOT_IN_SPY = {"ENPH", "ANT"}   # not S&P 500 members at 2026-09-30, so their ISINs are not in the sample filing
+EXTRA = {"XOM"}   # not on the watchlist: the owner asked for it (2026-12-24), as the app has it in its demo prices and example
 
 
 def need():
@@ -76,10 +76,14 @@ class IsinMap(unittest.TestCase):
         self.assertEqual(len(isins), len(set(isins)), "an ISIN appears twice")
         tickers = {r["ticker"] for r in rows}
         wl = set(watchlist())
-        self.assertEqual(tickers - wl, set(), "map tickers not on the watchlist")
-        self.assertEqual((wl - FUNDS - NOT_IN_SPY) - tickers, set(), "watchlist stocks missing from the map")
+        self.assertEqual(tickers - wl, EXTRA, "map tickers not on the watchlist")
+        self.assertEqual((wl - FUNDS) - tickers, set(), "watchlist stocks missing from the map")
         self.assertEqual(sum(1 for r in rows if r["ticker"] == "GOOGL"), 2, "GOOGL needs both Alphabet share classes")
         self.assertEqual(fe.read_isin_map(path).get("US02079K1079"), "GOOGL")
+        # From the funds' own filings: SPY 2026-09-30 for Exxon (a new holding company since July 2026, so a new ISIN), ICLN 2026-10-31 for Enphase.
+        self.assertEqual(fe.read_isin_map(path).get("US30233Q1085"), "XOM")
+        self.assertEqual(fe.read_isin_map(path).get("US29355A1079"), "ENPH")
+        self.assertEqual(fe.read_isin_map(path).get("US03703U1079"), "ANT")
 
 
 class ParseAndMatch(unittest.TestCase):

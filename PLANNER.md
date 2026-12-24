@@ -4,8 +4,8 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-23: #59 to #69 are on `main`. With redesign PR 5 below, all 39 browser suites (2,101 checks) and 3 Python
-tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the owner's own pass in step 9e.
+As of 2026-12-24: #59 to #70 are on `main`. All 39 browser suites (2,101 checks) and 3 Python
+tests pass, and CI runs them on every PR. Now: the owner's own pass in step 9e.
 
 ## How the work runs
 
@@ -76,7 +76,8 @@ tests pass, and CI runs them on every PR. Now: the redesign (step 11), and the o
 - [x] Test changes lets you pick the account when a stock is held in several rows (owner decided, 2026-12-22). Nothing is
       chosen for you, and IRA sale money never repays the margin loan. Contract and tests: `tests/pickaccount.test.cjs`.
 - [ ] Money moving between accounts is not checked: a taxable buy paid for by an IRA sale is really a withdrawal.
-- [ ] `etf_isins.csv` has no row for ENPH or ANT, so funds holding them count them as other.
+- [x] `etf_isins.csv` has rows for XOM, ENPH and ANT (2026-12-24). XOM is not on the watchlist, but is in the demo prices. A
+      company that reorganises gets a new ISIN: Exxon did in July 2026, and a fund file from before then counts it as other.
 
 ### 7: Investor lenses (built, rules waiting for the owner)
 
@@ -165,7 +166,7 @@ change no formula, no limit and nothing that is saved.
       each holding is a labelled card (two or three across on a tablet). It is one table drawn two ways in `docs/style.css`, so
       editing and saving are unchanged. Also: the "Do they move together?" grid stays still when its sentence changes
       (`holdSay()`). Tests: `tests/holdings.test.cjs`, and one job in `tests/charts.test.cjs`.
-- [x] PR 5, broad funds (terms confirmed by the owner, 2026-12-23): a fund in the "Broad Index" sector whose holdings file is
+- [x] PR 5 (#70), broad funds (terms confirmed by the owner, 2026-12-23): a fund in the "Broad Index" sector whose holdings file is
       loaded skips the per-stock limit, alone and in a group, and the stocks inside it are checked instead (`isBroad()`,
       `broadRoom()` in `docs/app.js`). Without the file nothing changes. Bond funds and SCHA ("Small Cap") keep the limit. The
       sector limit stays, with a prompt to type the split. Held stocks the file can't recognise are named (`blindTo()`, and
