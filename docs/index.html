@@ -23,8 +23,8 @@
     <div class="who-row">
       <div id="who" hidden>
         <h2 id="who-h">Your Portfolio</h2>
-        <button class="btn ghost small" id="who-edit" type="button">Add your name</button>
-        <form id="who-form" hidden><label class="visually-hidden" for="who-name">Your name</label><input id="who-name" type="text" maxlength="40" autocomplete="given-name" placeholder="Your name"><button class="btn small" id="who-save" type="submit">Save</button><button class="btn ghost small" id="who-cancel" type="button">Cancel</button></form>
+        <button class="btn ghost small" id="who-edit" type="button" aria-expanded="false" aria-controls="profile">Profile</button>
+        <button class="btn ghost small" id="rp-open" type="button" aria-expanded="false" aria-controls="report" hidden>Report</button>
       </div>
       <div class="data-row">
         <div id="data-badge" class="badge" role="status">Loading data…</div>
@@ -52,6 +52,7 @@
       </ol></div>
       <div><h3>When something changes</h3><ol>
         <li>Open <button class="go" type="button" data-go="decide">Decide</button>, pick the holding and answer the questions. If only the price moved, that is rarely a reason to act.</li>
+        <li>Press <strong>Report</strong>, by the title, to email, copy or print where you stand.</li>
         <li>Save the decision with your reason. Read it again later in the <button class="go" type="button" data-go="journal">Journal</button>.</li>
       </ol>
       <h3>Reading the page</h3><ul>
@@ -66,6 +67,27 @@
 
   <!-- PORTFOLIO -->
   <section id="p-portfolio" class="tabpanel" role="tabpanel" aria-labelledby="t-portfolio">
+    <section class="panel" id="profile" aria-labelledby="pf-h" hidden>
+      <h2 id="pf-h">Profile</h2>
+      <p class="small-note">All optional. It stays in this browser and in your backups.</p>
+      <form id="who-form" novalidate>
+        <div class="pf-fields">
+          <div class="field"><label for="who-name">Name</label><input id="who-name" type="text" maxlength="40" autocomplete="given-name"></div>
+          <div class="field"><label for="who-email">Email</label><input id="who-email" type="email" maxlength="254" autocomplete="email" autocapitalize="none" spellcheck="false" aria-describedby="who-err"></div>
+          <div class="field"><label for="who-style">How do you invest?</label><select id="who-style" aria-describedby="who-note"><option value="">Not chosen</option><option value="long">Long term: years</option><option value="short">Short term: months</option><option value="day">Day trading: same day</option></select></div>
+        </div>
+        <p id="who-err" role="alert"></p>
+        <p id="who-note" class="small-note" role="status"></p>
+        <div class="row-actions"><button class="btn small" id="who-save" type="submit">Save</button><button class="btn ghost small" id="who-cancel" type="button">Cancel</button></div>
+      </form>
+    </section>
+    <section class="panel" id="report" aria-labelledby="rp-h" hidden>
+      <div class="how-top"><h2 id="rp-h" tabindex="-1">Report</h2><button class="btn ghost small" id="rp-close" type="button">Close</button></div>
+      <label class="rp-tick"><input id="rp-usd" type="checkbox"> Include dollar amounts</label>
+      <div class="row-actions"><a class="btn small" id="rp-mail" href="mailto:">Email this report</a><button class="btn ghost small" id="rp-copy" type="button">Copy</button><button class="btn ghost small" id="rp-print" type="button">Print or save as PDF</button></div>
+      <p class="small-note" id="rp-note"></p>
+      <pre id="rp-text" tabindex="0" aria-label="The report"></pre>
+    </section>
     <section class="panel" id="buy" aria-labelledby="buy-h" hidden>
       <div class="buy-ask">
         <h2 id="buy-h">Thinking of buying?</h2>
@@ -148,7 +170,7 @@
         <div id="strategy-panel">
           <h2>Strategy</h2>
           <div class="fields" style="margin-top:14px">
-            <div class="field"><label for="horizon" data-tip="horizon">Horizon</label><select id="horizon"><option value="">Not chosen</option><option value="short">Short term</option><option value="long">Long term</option></select></div>
+            <div class="field"><label for="horizon" data-tip="horizon">Horizon</label><select id="horizon"><option value="">Not chosen</option><option value="day">Day trading</option><option value="short">Short term</option><option value="long">Long term</option></select></div>
           </div>
           <h3 style="margin-top:14px">Sector targets (%)</h3>
           <div id="sector-targets"></div>
@@ -237,7 +259,7 @@
 
   <details class="panel sec" id="sec-data">
     <summary><h2>Prices and data</h2><span class="sec-note">Where the numbers come from</span></summary>
-    <p class="lede">Prices are end of day. Your holdings and limits stay in this browser. If you get real prices here, only the ticker symbols and your key go to the price provider, Massive.</p>
+    <p class="lede">Prices are end of day. Your holdings and limits stay in this browser, unless you send a report or share a backup yourself. If you get real prices here, only the ticker symbols and your key go to the price provider, Massive.</p>
     <div class="row-actions">
       <label class="btn ghost small filebtn" for="data-file">Load market data</label>
       <input id="data-file" type="file" accept=".json,application/json" multiple hidden>

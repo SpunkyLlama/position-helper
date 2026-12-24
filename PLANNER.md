@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-24: #59 to #70 are on `main`. All 39 browser suites (2,101 checks) and 3 Python
+As of 2026-12-24: #59 to #72 are on `main`. All 41 browser suites (2,279 checks) and 3 Python
 tests pass, and CI runs them on every PR. Now: the owner's own pass in step 9e.
 
 ## How the work runs
@@ -171,9 +171,16 @@ change no formula, no limit and nothing that is saved.
       `broadRoom()` in `docs/app.js`). Without the file nothing changes. Bond funds and SCHA ("Small Cap") keep the limit. The
       sector limit stays, with a prompt to type the split. Held stocks the file can't recognise are named (`blindTo()`, and
       `canMatch` in the file). Tests: `tests/broad.test.cjs`.
-- [x] Asked for by the owner (2026-12-24): the Portfolio tab is titled with the name you type ("Chris's Portfolio"), saved in
+- [x] Asked for by the owner (#71, 2026-12-24): the Portfolio tab is titled with the name you type ("Chris's Portfolio"), saved in
       `state.name` and carried by backups; the summary sits in its own titled box; and the app calls itself a decision tool.
       Tests: `tests/name.test.cjs`.
+- [x] Asked for by the owner (2026-12-24): a Profile (name, email, how you invest; all optional) and a Report to email, copy or
+      print. Email is a `mailto:` link that opens a draft in the user's own mail app, so there is still no server and the page
+      sends nothing (`mailLink()` in `docs/app.js`; lists are shortened to keep the link under 1,900 characters). Percentages
+      only, unless "Include dollar amounts" is ticked, which is never saved. "How do you invest?" is the existing horizon, with
+      day trading added (tests open at 1 month). It changes no limit or formula. Tests: `tests/profile.test.cjs`.
+- [ ] Later, not approved: signing in with the email. It needs a server and accounts, so give costs first. An address typed in
+      the Profile is not proof of who someone is.
 - [ ] Not decided: "Acts like N holdings" still counts a broad fund as one holding.
 
 Left out: headlines. The owner reads the news elsewhere, and Massive's terms for showing it with a user's own key are unclear.
