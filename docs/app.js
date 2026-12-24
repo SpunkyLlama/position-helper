@@ -119,9 +119,11 @@
     state.setup = "open";
     try {
       var s = JSON.parse(lsGet(KEY) || "null");
-      if (s && Array.isArray(s.holdings)) { state.setup = setupOf(s.setup); state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; state.strategy = readStrategy(s.strategy); state.margin = readMargin(s.margin); state.prices = pricesOf(s.prices); }
+      if (s && Array.isArray(s.holdings)) { state.setup = setupOf(s.setup); state.holdings = s.holdings; state.cash = +s.cash || 0; state.limits = Object.assign({}, DEFAULT_LIMITS, s.limits || {}); state.pick = s.pick || ""; state.hidden = Array.isArray(s.hidden) ? s.hidden : []; state.strategy = readStrategy(s.strategy); state.margin = readMargin(s.margin); state.prices = pricesOf(s.prices); state.name = nameOf(s.name); }
     } catch (e) { /* ignore corrupt state */ }
   }
+  /* The name in the title, or undefined when there is none, so nothing is saved for it. */
+  function nameOf(x) { return typeof x === "string" && x.trim() ? x.trim().slice(0, 40).trim() : undefined; }
   /* What was typed in the Get real prices panel: { sectors: { T: name }, funds: { T: true }, extra: [T] }, or undefined
      when nothing was. bad() is told about each value that can't be used. The provider key is never part of this. */
   function pricesOf(x, bad) {
@@ -897,7 +899,7 @@
       $("p-" + t).hidden = t !== name;
       $("t-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     });
-    $("summary").hidden = name !== "portfolio";
+    $("summary").hidden = $("who").hidden = name !== "portfolio";
     try { history.replaceState(null, "", "#" + name); } catch (e) { /* ignore */ }
     if (name === "decide") renderDecide();
     if (name === "screen") renderScreen();
@@ -1103,7 +1105,7 @@
   function filled() { return state.holdings.filter(function (h) { return h.t || +h.sh || +h.cost || +h.ovr; }); }
   function renderBalance() {
     var d = derive(), L = state.limits, el = $("balance"), b = renderBuy(d), e = b ? b.e : d;   // e: with the purchase, for the bars only
-    renderSummary(d); renderMoves(e, b); el.hidden = !filled().length; $("n-holdings").textContent = filled().length || "";
+    renderWho(); renderSummary(d); renderMoves(e, b); el.hidden = !filled().length; $("n-holdings").textContent = filled().length || "";
     if (!d.rows.length) { el.innerHTML = "<h2>Balance check</h2><p class=\"empty\">Add holdings to see how they sit against " + mine() + "limits.</p>"; return; }
     var anyBand = d.rows.some(function (r) { return r.tgt.lo != null || r.tgt.hi != null; }) || Object.keys(d.sectorTgt).length > 0;
     var h = "<h2>Balance check</h2><p class=\"small-note bar-key\">The line across each bar is " + mine() + "limit." + (anyBand ? " Dashed box = your target range." : "") +
@@ -1238,11 +1240,21 @@
   }
   /* The flags that are broken limits. Review points, targets, filings, kill rules and missing prices are not. */
   function brokenLimits(d) { return d.flags.filter(function (f) { return f.k === "margin" ? f.lvl === "bad" : ["stock", "through", "sector", "corr", "cluster", "vol"].indexOf(f.k) >= 0; }); }
+  function renderWho() {
+    $("who-h").textContent = (state.name ? state.name + "'s" : "Your") + " Portfolio"; $("who-edit").textContent = state.name ? "Edit name" : "Add your name";
+  }
+  function bindWho() {
+    var show = function (on) { $("who-form").hidden = !on; $("who-h").hidden = $("who-edit").hidden = on; if (on) { $("who-name").value = state.name || ""; $("who-name").focus(); } else $("who-edit").focus(); };
+    $("who-edit").addEventListener("click", function () { show(true); });
+    $("who-cancel").addEventListener("click", function () { show(false); });
+    $("who-name").addEventListener("keydown", function (e) { if (e.key === "Escape") show(false); });
+    $("who-form").addEventListener("submit", function (e) { e.preventDefault(); state.name = nameOf($("who-name").value); saveState(); renderWho(); show(false); });
+  }
   function renderSummary(d) {
     var L = state.limits, el = $("summary"), n = filled().length, html, mineOf = state.setup ? "the starting limits" : "your limits";
     var fact = function (k, v, sub) { return '<div class="sum-fact"><dt>' + k + "</dt><dd>" + v + "</dd><dd class=\"sum-sub\">" + sub + "</dd></div>"; };
     if (!n) {
-      html = '<div class="sum-say"><h2 id="sum-h" tabindex="-1">What do you own?</h2><p>Add your holdings to see how your money is spread, what is over your limits, and what a purchase would change. They stay in this browser.</p>' +
+      html = '<div class="sum-say"><h3 id="sum-h" tabindex="-1">What do you own?</h3><p>Add your holdings to see how your money is spread, what is over your limits, and what a purchase would change. They stay in this browser.</p>' +
         '<div class="row-actions"><button class="btn" id="sum-add" type="button">Add a holding</button><button class="btn ghost" id="sum-example" type="button">Look around with an example</button></div></div>';
     } else {
       var bad = brokenLimits(d), worst = bad.slice().sort(function (a, b) { return timesOver(b, d, L) - timesOver(a, d, L); })[0], say, more = [];
@@ -1256,7 +1268,7 @@
         if (maybe.length) more.push(maybe.map(function (x) { return x.name; }).join(", ") + " could be over " + mine() + L.maxStock + "% per-stock limit: " + maybe[0].funds.join(" or ") + " may hold " + (maybe.length > 1 ? "them" : "it") + " too, and the file can't tell.");
         if (d.pv == null) more.push("The yearly swing can't be checked without price history.");
       }
-      html = '<div class="sum-say"><h2 id="sum-h" tabindex="-1">' + say + "</h2>" + more.map(function (m) { return "<p>" + esc(m) + "</p>"; }).join("") + "</div>" +
+      html = '<h2 class="sum-title">Summary</h2><div class="sum-say"><h3 id="sum-h" tabindex="-1">' + say + "</h3>" + more.map(function (m) { return "<p>" + esc(m) + "</p>"; }).join("") + "</div>" +
         (d.invested > 0 ? '<dl class="sum-facts">' + fact("Portfolio", usd(d.total), d.margin.loan > 0 ? usd(d.margin.loan) + " margin loan" : (+state.cash > 0 ? usd(+state.cash) : "nothing") + " in cash") +
           fact("Yearly swing", d.pv == null ? "n/a" : pct(d.pv), "limit " + L.volBudget + "%") +
           fact("Acts like", d.effN == null ? "n/a" : d.effN.toFixed(1) + '<span class="sum-unit">' + (d.effN.toFixed(1) === "1.0" ? " holding" : " holdings") + "</span>", "you own " + held) + "</dl>" : "");
@@ -3083,7 +3095,7 @@
     var cash = +num(S.cash);
     return { error: null, saved: typeof b.saved === "string" && isFinite(Date.parse(b.saved)) ? localDay(new Date(b.saved)) : null,
       state: { holdings: holdings, cash: cash, limits: limits, pick: S.pick == null || S.pick === "" ? "" : /^\d+$/.test(S.pick) && +S.pick < holdings.length ? String(S.pick) : "0",
-        hidden: Array.isArray(S.hidden) ? S.hidden.filter(function (t) { return keep(typeof t === "string", true, false); }) : [], strategy: st, margin: m, setup: setupOf(S.setup), prices: pricesOf(S.prices, function () { dropped++; }) },
+        hidden: Array.isArray(S.hidden) ? S.hidden.filter(function (t) { return keep(typeof t === "string", true, false); }) : [], strategy: st, margin: m, setup: setupOf(S.setup), name: nameOf(str(S.name)), prices: pricesOf(S.prices, function () { dropped++; }) },
       journal: objs(b.journal).map(function (x) { return { d: str(x.d), t: str(x.t), a: str(x.a), p: x.p == null ? null : keep(isNum(x.p), +x.p, null), w: str(x.w), c: keep(isNum(x.c) && +x.c <= 100, +x.c, 0) }; }),
       dropped: dropped };
   }
@@ -3106,7 +3118,7 @@
   }
   function undoRestore() {
     if (typedNow() !== rsUndo.after && !rsUndo.armed) { rsUndo.armed = true; renderImport(); return; }
-    var b = JSON.parse(rsUndo.before); rsUndo = null; state.setup = state.prices = undefined; Object.assign(state, b.state); saveState(); saveJournal(b.journal);
+    var b = JSON.parse(rsUndo.before); rsUndo = null; state.setup = state.prices = state.name = undefined; Object.assign(state, b.state); saveState(); saveJournal(b.journal);
     showState(); toast("Restore undone.");
   }
   /* The saved data was replaced: refill every box, and forget whatever pointed at the old holdings. */
@@ -3289,7 +3301,7 @@
 
   window.PositionHelper = { glossary: GLOSSARY, applyChanges: applyChanges, evaluate: evaluate, holdPeriod: holdPeriod, checkLens: checkLens, planImport: planImport, mergeImport: mergeImport, makeBackup: makeBackup, readBackup: readBackup };
   loadState(); startMonths(); bindPrices();
-  bindSetup(); renderSetup(); bindLimits();
+  bindWho(); renderWho(); bindSetup(); renderSetup(); bindLimits();
   bindStrategy(); bindSplits();
   Promise.all([loadData(), loadFilings(), loadEtf()]).then(function () {
     bindTips(); bindChanges(); bindGuide();
