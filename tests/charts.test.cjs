@@ -101,7 +101,7 @@ const small = (page, sel) => page.$$eval(sel, (l) => l.map((t) => { const s = t.
     page = await open(st({ holdings: [h("AAPL", 5), h("JPM", 5), h("ZZZZ", 5)], cash: 8500 })); eq("no history: not in the grid", await page.locator("#mv-grid td[data-a]").count(), 1); like("but named", await page.innerText("#moves"), /ZZZZ[\s\S]*no price history/); await done("no history", page);
     page = await open(st({ holdings: [h("AAPL", 5), h("<img src=x onerror=alert(1)>", 5), h("JPM", 5)], cash: 8500 })); eq("a ticker is text, never markup", await page.locator("#moves img").count(), 0); await done("markup", page);
     const all = demo.corr.tickers.filter((t) => t !== "GOOG");
-    page = await open(st({ holdings: all.map((t, i) => h(t, 40 - i)), cash: 0, limits: Object.assign({}, LIMITS, { maxCorr: 0.99 }) }));
+    page = await open(st({ holdings: all.map((t, i) => h(t, all.length - i)), cash: 0, limits: Object.assign({}, LIMITS, { maxCorr: 0.99 }) }));
     eq("many stocks: the 12 largest", (await grid(page)).slice(1).map((r) => r[0]), all.slice(1, 12)); let best = [-2];
     all.forEach((a, i) => all.forEach((b, j) => { if (j < i && rho(a, b) > best[0]) best = [rho(a, b), a, b]; }));
     like("the closest pair is over all of them", await say(page), new RegExp("(" + best[1] + " and " + best[2] + "|" + best[2] + " and " + best[1] + ")")); check("no sideways page scroll", await flat(page), "");

@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-24: #59 to #72 are on `main`. All 41 browser suites (2,279 checks) and 3 Python
+As of 2026-12-26: #59 to #73 are on `main`. All 41 browser suites (2,284 checks) and 3 Python
 tests pass, and CI runs them on every PR. Now: the owner's own pass in step 9e.
 
 ## How the work runs
@@ -76,7 +76,7 @@ tests pass, and CI runs them on every PR. Now: the owner's own pass in step 9e.
 - [x] Test changes lets you pick the account when a stock is held in several rows (owner decided, 2026-12-22). Nothing is
       chosen for you, and IRA sale money never repays the margin loan. Contract and tests: `tests/pickaccount.test.cjs`.
 - [ ] Money moving between accounts is not checked: a taxable buy paid for by an IRA sale is really a withdrawal.
-- [x] `etf_isins.csv` has rows for XOM, ENPH and ANT (2026-12-24). XOM is not on the watchlist, but is in the demo prices. A
+- [x] `etf_isins.csv` has rows for XOM, ENPH and ANT (#72, 2026-12-24). XOM is not on the watchlist, but is in the demo prices. A
       company that reorganises gets a new ISIN: Exxon did in July 2026, and a fund file from before then counts it as other.
 
 ### 7: Investor lenses (built, rules waiting for the owner)
@@ -174,11 +174,14 @@ change no formula, no limit and nothing that is saved.
 - [x] Asked for by the owner (#71, 2026-12-24): the Portfolio tab is titled with the name you type ("Chris's Portfolio"), saved in
       `state.name` and carried by backups; the summary sits in its own titled box; and the app calls itself a decision tool.
       Tests: `tests/name.test.cjs`.
-- [x] Asked for by the owner (2026-12-24): a Profile (name, email, how you invest; all optional) and a Report to email, copy or
+- [x] Asked for by the owner (#73, 2026-12-24): a Profile (name, email, how you invest; all optional) and a Report to email, copy or
       print. Email is a `mailto:` link that opens a draft in the user's own mail app, so there is still no server and the page
       sends nothing (`mailLink()` in `docs/app.js`; lists are shortened to keep the link under 1,900 characters). Percentages
       only, unless "Include dollar amounts" is ticked, which is never saved. "How do you invest?" is the existing horizon, with
       day trading added (tests open at 1 month). It changes no limit or formula. Tests: `tests/profile.test.cjs`.
+- [x] Asked for by the owner (2026-12-26): the site knows ANT. The site takes names, sectors and suggestions from `docs/data/demo.json`,
+      not from `watchlist.csv`, so ANT came up as "Unknown" and skipped the sector limit. It is now in the example data, with
+      made-up prices from its listing on 2026-11-19; no other ticker's figures changed. Tests: `tests/shorthist.test.cjs`.
 - [ ] Later, not approved: signing in with the email. It needs a server and accounts, so give costs first. An address typed in
       the Profile is not proof of who someone is.
 - [ ] Not decided: "Acts like N holdings" still counts a broad fund as one holding.

@@ -122,10 +122,10 @@ function fixtureHoldings() {
     const spy = await run(0, null, [{ t: "SPY", side: "buy", shares: 10 }]);
     const close = DEMO.tickers.SPY.close, h = spy && spy.hold.SPY;
     check("a bundle ticker you don't hold: added at its last close, taxable", !!h && near(+h.cost, close) && +h.sh === 10 && h.acct === "taxable", JSON.stringify(h));
-    const ant = await run(0, null, [{ t: "ANT", side: "buy", shares: 40, px: 100 }]);
-    check("a ticker outside the bundle with a typed price: added, valued at $4,000", ant && ant.sh.ANT === 40 && near(ant.total, 104000), ant && JSON.stringify([ant.sh.ANT, ant.total]));
-    const nop = await run(0, null, [{ t: "ANT", side: "buy", shares: 40 }]);
-    check("a ticker with no price anywhere: skipped with a bad note", nop && !("ANT" in nop.sh) && /bad: .*ANT/.test(nop.notes), nop && nop.notes);
+    const ant = await run(0, null, [{ t: "ZZZZ", side: "buy", shares: 40, px: 100 }]);
+    check("a ticker outside the bundle with a typed price: added, valued at $4,000", ant && ant.sh.ZZZZ === 40 && near(ant.total, 104000), ant && JSON.stringify([ant.sh.ZZZZ, ant.total]));
+    const nop = await run(0, null, [{ t: "ZZZZ", side: "buy", shares: 40 }]);
+    check("a ticker with no price anywhere: skipped with a bad note", nop && !("ZZZZ" in nop.sh) && /bad: .*ZZZZ/.test(nop.notes), nop && nop.notes);
     const two = await run(0, null, [{ t: "NVDA", side: "sell", shares: 100 }, { t: "AAPL", side: "buy", shares: 100, funding: "cash" }]);
     check("changes apply in order: the sale's cash pays for the buy", two && two.r.cash === 0 && two.sh.AAPL === 200 && two.total === 100000, two && JSON.stringify([two.r.cash, two.total]));
   });
