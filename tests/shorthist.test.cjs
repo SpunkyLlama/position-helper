@@ -101,6 +101,21 @@ async function fresh(browser, base, shape) {
     await page.context().close();
   }
 
+  // 7. ANT is in the site's own example data (asked for by the owner, 2026-12-26), so typing it needs nothing else. Nothing is patched in here.
+  {
+    const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
+    await page.goto(base); await page.waitForFunction(() => document.getElementById("data-badge").textContent.indexOf("Loading") < 0);
+    check("site: ANT is suggested as Anthropic", (await page.$$eval("#tickers option", (l) => l.filter((o) => o.value === "ANT").map((o) => o.textContent))).join() === "Anthropic", "not in the list");
+    const L = { maxStock: 50, maxSector: 30, maxCorr: 0.8, volBudget: 60, ddBudget: 35, addPct: 5 };
+    await page.evaluate((s) => localStorage.setItem("position-helper-v2", s), JSON.stringify({ holdings: [["ANT", 40], ["AGG", 60]].map(([t, sh]) => ({ t, sh, cost: 100, acq: "2026-12-01", acct: "taxable", ovr: 100, role: "", tgtLo: "", tgtHi: "", rules: [] })), cash: 0, limits: L, pick: "0", hidden: [] }));
+    await page.reload(); await page.waitForSelector("#balance .bars"); const txt = await page.textContent("#balance");
+    check("site: ANT counts toward the sector limit", /Technology is 40\.0% of the portfolio, over your 30% sector limit/.test(txt), txt.slice(0, 400));
+    check("site: its short history is named", /ANT's volatility is from 10 days/.test(txt) && !/ANT has no price data/.test(txt), txt.slice(-600));
+    await page.click("#get-prices"); await page.waitForSelector("#pp-key"); await page.waitForTimeout(300);
+    check("site: Get real prices doesn't ask for its sector", (await page.$$eval(".pp-sec", (l) => l.map((x) => x.getAttribute("data-t")))).indexOf("ANT") < 0, "asked");
+    check("site: no page errors", errs.length === 0, errs.join("; ")); await page.context().close();
+  }
+
   await browser.close(); server.close();
   let bad = 0;
   for (const r of results) { if (!r.ok) bad++; console.log((r.ok ? "PASS  " : "FAIL  ") + r.name + (r.ok ? "" : "\n        " + r.detail)); }
