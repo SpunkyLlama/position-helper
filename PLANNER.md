@@ -4,7 +4,7 @@ The plan's goals, steps and tasks, kept in the repo so any session can pick the 
 of what is built. The owner keeps the design doc (a Claude Doc, "Position helper: portfolio data entry and candidate
 what-if"); this file is the working copy of its build plan.
 
-As of 2026-12-26: #59 to #73 are on `main`. All 41 browser suites (2,284 checks) and 3 Python
+As of 2026-12-26: #59 to #74 are on `main`. All 42 browser suites (2,339 checks) and 3 Python
 tests pass, and CI runs them on every PR. Now: the owner's own pass in step 9e.
 
 ## How the work runs
@@ -179,9 +179,11 @@ change no formula, no limit and nothing that is saved.
       sends nothing (`mailLink()` in `docs/app.js`; lists are shortened to keep the link under 1,900 characters). Percentages
       only, unless "Include dollar amounts" is ticked, which is never saved. "How do you invest?" is the existing horizon, with
       day trading added (tests open at 1 month). It changes no limit or formula. Tests: `tests/profile.test.cjs`.
-- [x] Asked for by the owner (2026-12-26): the site knows ANT. The site takes names, sectors and suggestions from `docs/data/demo.json`,
+- [x] Asked for by the owner (#74, 2026-12-26): the site knows ANT. The site takes names, sectors and suggestions from `docs/data/demo.json`,
       not from `watchlist.csv`, so ANT came up as "Unknown" and skipped the sector limit. It is now in the example data, with
       made-up prices from its listing on 2026-11-19; no other ticker's figures changed. Tests: `tests/shorthist.test.cjs`.
+- [x] Asked for by the owner (2026-12-26): the same for SCHA, RWX, ICLN, QTUM, LULU, WDC, MDT and ENPH, so the site knows the whole
+      sample watchlist. A ticker added to `watchlist.csv` but not to the example data now fails `tests/knowntickers.test.cjs`.
 - [ ] Later, not approved: signing in with the email. It needs a server and accounts, so give costs first. An address typed in
       the Profile is not proof of who someone is.
 - [ ] Not decided: "Acts like N holdings" still counts a broad fund as one holding.
